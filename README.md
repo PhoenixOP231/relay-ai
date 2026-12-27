@@ -35,8 +35,8 @@ Get the **Windows x64 Standard preview** from the repository’s Releases page. 
 
 | Package | Download | Best for |
 | --- | ---: | --- |
-| Standard | 379 MB | Connect an API key, download a local model on demand, or start with built-in tools |
-| Offline CPU | 1.74 GB | Start with Qwen3 1.7B already installed on a disconnected PC |
+| [Standard](https://github.com/PhoenixOP231/relay-ai/releases/tag/v1.1.0-preview.2) | 379 MB | Connect an API key, download a local model on demand, or start with built-in tools |
+| [Offline CPU](https://github.com/PhoenixOP231/relay-ai/releases/tag/v1.1.0-preview.1) | 1.74 GB | Start with Qwen3 1.7B already installed on a disconnected PC |
 
 On first launch, choose **Use an API key** or **Use a local model**. The [model picker](docs/media/download.png) shows the approximate download size before you start. Save the model and select it at the top of the chat. For the [offline workspace](docs/media/workspace.png), Qwen3 is ready on first launch.
 

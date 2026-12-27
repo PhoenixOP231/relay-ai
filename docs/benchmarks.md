@@ -27,7 +27,7 @@ All three runs recorded a successful Workspace calculator call. The second used 
 - The Django suite ran 45 tests. 44 passed and the optional live-provider check was skipped. The integration suite covers run ownership, approvals, cancellation, model routing, download restrictions and tool execution.
 - Chromium at 1280 px and Firefox at 390 px passed the workspace scenario, including controlled provider failures. The fixture simulates HTTP errors without a paid key.
 - Ruff, mypy, frontend lint and the production web build passed.
-- Previous full installer builds passed offline installation checks on Windows 10 and 11. Standard and Offline CPU were tested from their staged payloads. Fresh VM installations of these exact executables are still pending.
+- Previous full installer builds passed offline installation checks on Windows 10 and 11. Both preview installers also passed clean, disconnected Windows 11 Enterprise LTSC tests under a standard user. Each guest had 6 GiB RAM, basic graphics, no Python or Ollama and a verified installer hash. Both returned 138,291 via MCP and retained history after relaunch. Standard opened both setup screens with an empty model catalog and passed a cold restart without installation media. Offline CPU loaded Qwen3 with zero VRAM. A cold restart check for Offline CPU and Windows 10 testing of these exact previews remain pending.
 
 ## Run the checks
 
