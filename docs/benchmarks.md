@@ -1,0 +1,48 @@
+# Verification and performance
+
+The three measurements below answer different questions. These are individual local runs. Hardware, model warm-up, provider load and context size all affect latency.
+
+## How much time does Relay spend on a tool-only request?
+
+Run `uv run python checks/bench.py` after installing the locked dependencies. Four authenticated clients each send ten two-tool tasks to an isolated local workspace. This path does no model inference. The 40 tasks completed at 35.5 runs per second.
+
+| Metric | Median | 95th percentile |
+| --- | ---: | ---: |
+| Request to first text | 79 ms | 142 ms |
+| Complete request | 100 ms | 163 ms |
+| Median tool time per request | 7 ms | 18 ms |
+
+## What happens with a local model?
+
+| Scenario | First text | Complete | Result |
+| --- | ---: | ---: | --- |
+| Recorded local demo, Qwen3 1.7B | 6.60 s | 7.00 s | 18 × 24 → 432 seats |
+| Isolated CPU preview payload, Qwen3 1.7B | 17.33 s | 18.17 s | 1,487 × 93 → 138,291 |
+
+Both runs recorded a successful Workspace calculator call. The second used the bundled runtime and Ollama reported zero VRAM in use. The recording shortens the wait for readability. These samples do not estimate hosted API performance.
+
+## What was checked?
+
+- The Django suite passed with the optional live-provider check skipped. The integration suite covers run ownership, approvals, cancellation, model routing and tool execution.
+- Chromium at 1280 px and Firefox at 390 px passed the workspace scenario, including controlled provider failures. The fixture simulates HTTP errors without a paid key.
+- Ruff, mypy, frontend lint and the production web build passed.
+- Previous full installer builds passed offline installation checks on Windows 10 and 11. The smaller CPU preview was tested from its staged payload. A fresh VM installation of that exact executable is still pending.
+
+## Run the checks
+
+From a [source checkout](../README.md#run-from-source) with the web build complete, run
+
+```sh
+uv run python manage.py check
+uv run python manage.py makemigrations --check --dry-run
+uv run python manage.py test
+uv run ruff check agent relay checks examples manage.py
+uv run ruff format --check agent relay checks examples manage.py
+uv run mypy agent relay checks examples
+npm --prefix web run lint
+uv run playwright install chromium firefox
+uv run python checks/workspace.py
+uv run python checks/bench.py
+```
+
+The [workflow template](../checks/verify.yml.example) includes dependency audits and a Docker Compose health check. To enable GitHub Actions, place it at `.github/workflows/verify.yml`. [Provider tests](providers.md) explain the optional live check.

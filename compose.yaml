@@ -1,0 +1,45 @@
+name: relay
+services:
+  db:
+    image: postgres:18-bookworm
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: relay
+      POSTGRES_DB: relay
+      POSTGRES_PASSWORD: ${PGPASSWORD:?Generate .env first}
+    volumes:
+      - data:/var/lib/postgresql
+    healthcheck:
+      # The temporary initialization server only listens on a Unix socket.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "relay", "-d", "relay"]
+      interval: 4s
+      timeout: 3s
+      retries: 15
+  app:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8765:8000"
+    env_file: .env
+    environment:
+      PGHOST: db
+      PGDATABASE: relay
+      PGUSER: relay
+      DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:?Generate .env first}
+      VAULT_KEY: ${VAULT_KEY:?Generate .env first}
+    command:
+      - sh
+      - -ec
+      - python manage.py migrate --noinput && exec uvicorn relay.asgi:application --host 0.0.0.0 --port 8000 --lifespan off --no-proxy-headers --no-access-log --limit-concurrency 100
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 128
+    mem_limit: 1g
+volumes:
+  data:

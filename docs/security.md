@@ -1,0 +1,23 @@
+# Security and threat model
+
+Assets include credentials, messages, attachments, preferences, tool output, action authority and the service account. Assume malicious uploaded text, model output, MCP metadata, tool responses and other signed-in users. The host, administrators, operator presets and configured model endpoints are trusted infrastructure. Accounts are the isolation boundary. There is no shared organization tenancy.
+
+| Threat | Controls | Residual risk or required operator action |
+|---|---|---|
+| Account takeover or cross-user access | Django Argon2, CSRF tokens, HttpOnly Strict cookies, session cycling, 12-hour expiry, per-owner ORM queries, quota buckets and staff-only stdio | Add edge rate limits and identity assurance for exposed services. No built-in MFA or identity federation. |
+| Credential exposure | Fernet encryption, user-specific scoped config, no secret readback, export allowlist, literal and common-pattern filtering, metadata-only audit | Protect the key separately. Redaction cannot detect every encoding or arbitrary personal data. Chats and memory are plaintext in the database. Use encrypted volumes and backups. |
+| Tool poisoning and indirect injection | External descriptions replaced, constrained schema subset, typed validation, separate tool-role payloads, no general shell, no automatic external calls, explicit approval of destination and arguments | Instructions and metadata can still influence a model. Inspect every request. Treat receipts as the server's claims. Verify important actions independently. |
+| Cross-provider disclosure | The composer shows the selected destination. Send authorizes sharing with that saved revision. An optional dialog can confirm each send. Auto selection and fallback require separate consent. No fallback after tools or streamed output. | The selected model may receive excerpts, recent chat, enabled memories and tool results. Providers may retain requests. Restrict egress. |
+| SSRF and confused deputy | Exact operator-approved HTTPS MCP endpoints, public DNS validation, IP pinning, TLS host verification, no redirects, separate bearer tokens, no URL credentials, no automatic OAuth callbacks | Restrict network egress again at host level. Provider base URLs are administrator inputs. Enforce per-user scopes at the external service. |
+| Replay, hangs or unsafe retries | Single running task per user, five-second duplicate guard, per-run duplicate external argument check, one-use decisions, bounded loop, timeout, no tool mutation resend | A disconnect cannot undo a dispatched call. There is no distributed exactly-once guarantee. Inspect service records on timeout. |
+| File or process abuse | ASGI body cap, UTF-8 and suffix checks, bounded PDF child with stripped environment, Linux CPU/address limits, timeout, no macros, no arbitrary stdio commands | On Windows the PDF process has a timeout but no address cap. It is not a complete OS sandbox. Use isolated containers and safe read-only mounts. Stdio runs with host privileges of the app account. |
+| Browser injection | React text escaping, raw HTML skipped, external images removed, HTTP links require confirmation, CSP, anti-framing, permissions and no-store headers | Keep production on HTTPS. Recheck Markdown and generated links on upgrades. No unchecked HTML preview. |
+| Resource exhaustion | Per-minute DB quotas, bounded uploads, results, catalogue, histories, run time and provider spending estimates | Enforce connection, request, per-user storage and provider billing limits upstream. Load results are local only. |
+
+## Data lifecycle
+
+Files are processed for one turn. Extracted text is transient. A filename and any quoted material in the answer can remain in chat. Direct `/call` arguments and raw responses are omitted from saved history. Model-written answers can quote external data. Never paste secrets into ordinary chat. Deleting a chat cascades to its runs. Audit records keep identifiers, decisions, operations, timing and accounting independently. Explicit notes expire by last edit and are excluded from retrieval immediately on expiry. Schedule `manage.py maintain` to purge expired entries. Remove old backups and audit rows according to your retention policy.
+
+## Review record
+
+Independent local review flagged stdio access, overly broad audit fields, lifetime extension, environment mode handling, unbounded GET bodies, plaintext metadata, stale profile consent, raw direct results and unrelated memory retrieval. Fixes and regression checks are in the workspace. This review does not constitute a penetration test, compliance attestation or production certification.
