@@ -1,7 +1,7 @@
 <p align="center"><img src="web/src/relay.svg" width="60" alt=""></p>
 <h1 align="center">Relay</h1>
 <p align="center"><strong>A local-first AI workspace for Windows and the web.</strong><br>
-Run Qwen3 offline, connect a hosted model or call a tool directly.</p>
+Choose a local model, connect an API key or call a tool directly.</p>
 <p align="center">
   <a href="#quick-start">Quick start</a> ·
   <a href="ARCHITECTURE.md">Architecture</a> ·
@@ -12,7 +12,7 @@ Run Qwen3 offline, connect a hosted model or call a tool directly.</p>
 
 ![Relay calling the Workspace calculator from Qwen3 and displaying the result](docs/media/relay-demo.gif)
 
-**Watch a tool call.** A hall has 18 rows of 24 seats. Qwen3 picks the calculator through the Model Context Protocol (MCP), Relay shows the tool run, and the model returns **432 seats**. The recording skips idle time. [Inspect the answer](docs/media/calculation.png).
+**Watch a tool call.** A hall has 18 rows of 24 seats. In this earlier demo, an optional Qwen3 model picks the calculator through the Model Context Protocol (MCP), Relay shows the tool run, and the model returns **432 seats**. The recording skips idle time. [Inspect the answer](docs/media/calculation.png).
 
 ## What you control
 
@@ -25,22 +25,27 @@ Run Qwen3 offline, connect a hosted model or call a tool directly.</p>
 
 | Choose a connection | Inspect a connected server |
 | :---: | :---: |
-| [![Connect an API key or download a model](docs/media/start.png)](docs/media/start.png) | [![Dark workspace showing the built-in MCP server](docs/media/tools.png)](docs/media/tools.png) |
+| [![Connect an API key or download a model](docs/media/models.png)](docs/media/models.png) | [![Dark workspace showing the built-in MCP server](docs/media/tools.png)](docs/media/tools.png) |
 
 ## Quick start
 
 ### Windows desktop
 
-Get the **Windows x64 Standard preview** from the repository’s Releases page. [Windows setup](docs/windows.md) covers checksums, upgrades and removal. Both packages include the desktop app, web interface, Python, SQLite, Ollama and offline WebView2 setup. They run on CPU.
+[**Download Relay 1.2.0 for Windows x64**](https://github.com/PhoenixOP231/relay-ai/releases/tag/v1.2.0) · [Verify the checksum and install](docs/windows.md)
 
-| Package | Download | Best for |
-| --- | ---: | --- |
-| [Standard](https://github.com/PhoenixOP231/relay-ai/releases/tag/v1.1.0-preview.2) | 379 MB | Connect an API key, download a local model on demand, or start with built-in tools |
-| [Offline CPU](https://github.com/PhoenixOP231/relay-ai/releases/tag/v1.1.0-preview.1) | 1.74 GB | Start with Qwen3 1.7B already installed on a disconnected PC |
+The installer includes Python, SQLite, a CPU build of Ollama and offline WebView2 setup. Relay opens in **Tools only** on first launch. No model is bundled or started. Open **Settings → Models** to choose how to chat.
 
-On first launch, choose **Use an API key** or **Use a local model**. The [model picker](docs/media/download.png) shows the approximate download size before you start. Save the model and select it at the top of the chat. For the [offline workspace](docs/media/workspace.png), Qwen3 is ready on first launch.
+| What you have | What to choose |
+| --- | --- |
+| A model installed in Relay | **Local model → Installed → Connect** |
+| A separate Ollama installation | **Local model → Ollama on this PC → Connect** |
+| An [Ollama library](https://ollama.com/library) name | **Local model → Download** and enter the name and optional tag |
+| A downloaded chat model | [**Local model → Import GGUF**](docs/media/download.png) and choose one complete, supported GGUF file |
+| A provider key | **API key** then choose the provider and **Connect** |
 
-Try **“Use the calculator to multiply 18 by 24.”** Open **Settings → How to use Relay** for the built-in guide.
+Click **Save model → Use now**. To keep using it on launch, choose **Settings → Chat → Startup model**. [Appearance](docs/media/appearance.png) lets you adjust text size, chat width, shortcuts and the sidebar.
+
+Try **“Use the calculator to multiply 18 by 24.”** Open **Settings → How to use** for the built-in guide.
 
 ### Run from source
 

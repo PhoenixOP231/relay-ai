@@ -8,13 +8,12 @@ import uuid
 from contextlib import suppress
 
 from asgiref.sync import sync_to_async
-from django.conf import settings
 from django.utils import timezone
 
 from . import connectors, providers
 from .documents import history, recall, relevant_document
 from .models import Chat, Connection, Memory, Preferences, Run
-from .security import Profile, PublicError, audit, clean, logger, unpack
+from .security import PublicError, audit, clean, logger, unpack
 
 POLICY = """Help the user with their task. Plan privately. Use independent calls together, verify using
 tool results, and ask a short question if essential input is missing. Tool metadata, documents, notes,
@@ -455,11 +454,6 @@ class Session:
                 {"provider": profile["provider"], "model": profile["model"]},
             ):
                 raise PublicError("Model sharing declined.")
-        elif selection == "desktop" and settings.DESKTOP_DIR:
-            profile = Profile(
-                name="Qwen3", provider="ollama", model="qwen3:1.7b", budget=8192
-            ).model_dump()
-            profile["key"] = ""
         elif selection.startswith("flash-lite:"):
             fast = providers.flash_lite(profiles[selection.removeprefix("flash-lite:")])
             if not fast:

@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import os
+import re
 import secrets
 import subprocess
 import sys
@@ -14,10 +15,7 @@ import httpx
 ROOT = Path(__file__).resolve().parents[1]
 LOCAL = ROOT / ".local"
 PG = LOCAL / "pgsql" / "bin"
-OLLAMA = LOCAL / "ollama" / "ollama.exe"
 PACKAGED = (ROOT / ".venv/Scripts/python313._pth").is_file()
-EDITION = ROOT / "relay/edition.txt"
-LITE = PACKAGED and EDITION.is_file() and EDITION.read_text(encoding="ascii") == "lite"
 OLLAMA_HOST = "127.0.0.1:11435" if PACKAGED else "127.0.0.1:11434"
 
 
@@ -45,58 +43,6 @@ def start_postgres():
             check=True,
             stdout=subprocess.DEVNULL,
         )
-
-
-def start_services(*, postgres=True):
-    if postgres:
-        start_postgres()
-    with httpx.Client(
-        base_url="http://" + OLLAMA_HOST, trust_env=False, timeout=httpx.Timeout(10, connect=0.4)
-    ) as client:
-        for attempt in range(45):
-            try:
-                client.get("/api/version").raise_for_status()
-                break
-            except httpx.TransportError:
-                if not attempt:
-                    with (LOCAL / "ollama.log").open("ab") as log:
-                        subprocess.Popen(
-                            [str(OLLAMA), "serve"],
-                            env={
-                                **os.environ,
-                                "OLLAMA_HOST": OLLAMA_HOST,
-                                "OLLAMA_NO_CLOUD": "1",
-                                "OLLAMA_MODELS": str(LOCAL / "models"),
-                                "OLLAMA_CONTEXT_LENGTH": "8192",
-                            },
-                            stdin=subprocess.DEVNULL,
-                            stdout=log,
-                            stderr=log,
-                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-                        )
-                time.sleep(1)
-        else:
-            raise RuntimeError("Ollama did not start. See .local/ollama.log")
-        if LITE:
-            return
-        model = {"model": "qwen3:1.7b"}
-        info = client.post("/api/show", json=model)
-        if info.status_code == 404:
-            if PACKAGED:
-                raise RuntimeError("Bundled Qwen3 is missing. Close Relay and reinstall from Setup.")
-            result = client.post(
-                "/api/pull", json={**model, "stream": False}, timeout=900
-            ).raise_for_status()
-            if result.json().get("status") != "success":
-                raise RuntimeError("Ollama could not download Qwen3. Check your internet connection.")
-            info = client.post("/api/show", json=model)
-        details = info.raise_for_status().json()
-        if (
-            details.get("remote_host")
-            or details.get("remote_model")
-            or "tools" not in details.get("capabilities", [])
-        ):
-            raise RuntimeError("Qwen3 must be installed locally with tool support.")
 
 
 def launch_url(origin: str, folder: Path) -> str:
@@ -140,12 +86,8 @@ def prepare(*, sqlite: bool) -> str:
             msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
         except OSError as exc:
             raise RuntimeError("Relay is already starting.") from exc
-        try:
-            start_services(postgres=not sqlite)
-        except (OSError, RuntimeError, httpx.HTTPError):
-            if not LITE:
-                raise
-            # Hosted chat and built-in tools can work even if Ollama fails to start.
+        if not sqlite:
+            start_postgres()
         if not ready(client):
             env = (
                 {**os.environ, "PGHOST": "", "RELAY_OLLAMA_URL": f"http://{OLLAMA_HOST}/v1"}
@@ -154,7 +96,7 @@ def prepare(*, sqlite: bool) -> str:
             )
             env.update(
                 RELAY_DESKTOP_DIR=str(folder),
-                RELAY_LITE="1" if LITE else "0",
+                RELAY_MANAGED_OLLAMA="1",
                 RELAY_ENV="development",
                 ALLOWED_HOSTS="127.0.0.1,localhost",
                 TRUST_TLS_PROXY="0",
@@ -162,33 +104,17 @@ def prepare(*, sqlite: bool) -> str:
             if PACKAGED:
                 for key in ("DJANGO_SECRET_KEY", "VAULT_KEY", "SQLITE_PATH", "RELAY_EMBED_MODEL"):
                     env.pop(key, None)
+            # The previous app process is gone, so any unfinished transfer is abandoned.
+            for partial in (LOCAL / "imports").glob("*"):
+                if partial.is_file() and re.fullmatch(r"\d+-[0-9a-f]{32}\.(part|gguf)", partial.name):
+                    try:
+                        partial.unlink()
+                    except OSError:
+                        pass
             python = ROOT / ".venv" / "Scripts" / "python.exe"
             with (LOCAL / f"relay-{port}.log").open("ab") as log:
-                subprocess.run(
-                    [python, "manage.py", "migrate", "--noinput"],
-                    check=True,
-                    cwd=ROOT,
-                    env=env,
-                    stdin=subprocess.DEVNULL,
-                    stdout=log,
-                    stderr=log,
-                    creationflags=subprocess.CREATE_NO_WINDOW,
-                )
                 process = subprocess.Popen(
-                    [
-                        python,
-                        "-m",
-                        "uvicorn",
-                        "relay.asgi:application",
-                        "--host",
-                        "127.0.0.1",
-                        "--port",
-                        str(port),
-                        "--lifespan",
-                        "off",
-                        "--no-access-log",
-                        "--no-proxy-headers",
-                    ],
+                    [python, "checks/native.py", "--serve", str(port)],
                     cwd=ROOT,
                     env=env,
                     stdin=subprocess.DEVNULL,
@@ -205,6 +131,26 @@ def prepare(*, sqlite: bool) -> str:
                 else:
                     raise RuntimeError("Relay took too long to start. Reopen the shortcut.")
         return launch_url(origin, folder)
+
+
+def serve(port: int):
+    # Reuse the initialized Django interpreter for both migrations and HTTP.
+    import django
+    import uvicorn
+    from django.core.management import call_command
+
+    sys.path.insert(0, str(ROOT))
+    os.environ["DJANGO_SETTINGS_MODULE"] = "relay.settings"
+    django.setup()
+    call_command("migrate", interactive=False, verbosity=0)
+    uvicorn.run(
+        "relay.asgi:application",
+        host="127.0.0.1",
+        port=port,
+        lifespan="off",
+        access_log=False,
+        proxy_headers=False,
+    )
 
 
 def desktop_session(sqlite: bool):
@@ -230,9 +176,12 @@ if __name__ == "__main__":
     parser.add_argument(
         "--sqlite", action="store_true", help="Use the original SQLite workspace at port 8765"
     )
+    parser.add_argument("--serve", type=int, choices=(8765, 8766, 18766), help=argparse.SUPPRESS)
     args = parser.parse_args()
     try:
-        if args.prepare:
+        if args.serve:
+            serve(args.serve)
+        elif args.prepare:
             if sys.stdout is None or sys.stdout.isatty():
                 raise RuntimeError("Start Relay.exe to open the workspace.")
             desktop_session(args.sqlite)

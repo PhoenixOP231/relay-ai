@@ -112,18 +112,30 @@ def browser_test(url, engine, width):
         if width < 700:
             page.get_by_role("button", name="Open navigation").click()
         settings = page.get_by_role("button", name="Settings", exact=True)
+
+        def section(name):
+            page.get_by_role("dialog").get_by_role("button", name=name, exact=True).click()
+
         settings.click()
+        shot("settings")
+        section("Appearance")
+        page.get_by_label("Chat text size").select_option("large")
+        page.get_by_label("Conversation width").select_option("wide")
+        page.get_by_label("Show prompt shortcuts").uncheck()
         page.get_by_label("Dark mode").check()
-        guide = page.get_by_text("How to use Relay", exact=True)
-        guide.click()
+        expect(page.locator(".shell")).to_have_attribute("data-size", "large")
+        expect(page.locator(".shell")).to_have_attribute("data-width", "wide")
+        section("How to use")
+        expect(page.get_by_text("Add a local model", exact=True)).to_be_visible()
+        page.get_by_text("Import a model downloaded in your browser", exact=True).click()
         page.get_by_text("Get quicker replies", exact=True).click()
         expect(
             page.locator(".guide").get_by_text("Gemini Fast (Flash Lite)", exact=True)
         ).to_be_visible()
         shot("guide")
-        guide.click()
-        shot("settings")
+        section("Appearance")
         page.get_by_label("Dark mode").uncheck()
+        section("Memory")
         page.get_by_label("Use saved memories in chats").check()
         page.get_by_label("Keep memories for (days)").fill("45")
         page.get_by_role("button", name="Save memory settings").click()
@@ -131,12 +143,14 @@ def browser_test(url, engine, width):
         prefs = page.request.get(url + "/api/state").json()["preferences"]
         assert prefs == {"memory": True, "retention": 45}
         if width > 700:
+            section("Models")
             page.get_by_role("button", name="Add model", exact=True).click()
             page.locator('select[name="provider"]').select_option("compatible")
             page.locator('input[name="model"]').fill("controlled-test")
             page.locator('input[name="name"]').fill("Fixture")
             page.get_by_role("button", name="Save model").click()
             page.get_by_text("Fixture", exact=True).last.wait_for(state="attached")
+            section("Chat")
             page.get_by_label("Startup model").select_option(label="Fixture")
             page.keyboard.press("Escape")
             page.reload()
@@ -155,6 +169,7 @@ def browser_test(url, engine, width):
             expect(page.get_by_text("Verified result is 56.", exact=True)).to_be_visible()
             shot("model")
             settings.click()
+            section("Chat")
             page.get_by_label("Let models use tools").uncheck()
             page.get_by_label("Send with Enter").uncheck()
             page.get_by_label("Show response details").uncheck()
@@ -171,6 +186,7 @@ def browser_test(url, engine, width):
             assert not dialogs
             expect(page.locator("article details")).to_have_count(0)
             settings.click()
+            section("Chat")
             page.get_by_label("Confirm each send").check()
             page.reload()
             page.locator("textarea").fill("Keep draft")
@@ -198,6 +214,7 @@ def browser_test(url, engine, width):
             page.get_by_role("button", name="Edit Fixture", exact=True).click()
             page.locator('input[name="model"]').fill("changed-model")
             page.get_by_role("button", name="Save model").click()
+            section("Chat")
             expect(page.get_by_label("Startup model")).to_have_value("local")
             page.reload()
             expect(page.get_by_label("Model", exact=True)).to_have_value("local")

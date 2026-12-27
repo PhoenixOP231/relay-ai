@@ -2,7 +2,14 @@ export interface Profile {
   revision: string;
   id: number;
   name: string;
-  provider: "openai" | "anthropic" | "gemini" | "openrouter" | "ollama" | "compatible";
+  provider:
+    | "openai"
+    | "anthropic"
+    | "gemini"
+    | "openrouter"
+    | "ollama"
+    | "system_ollama"
+    | "compatible";
   model: string;
   has_key: boolean;
   effort: string;
@@ -35,8 +42,7 @@ export interface State {
 export interface Workspace extends State {
   user: string;
   desktop?: boolean;
-  lite?: boolean;
-  downloads?: Record<string, string>;
+  manage_local?: boolean;
   chats: { id: number; title: string; updated: string }[];
   servers: Server[];
   profiles: Profile[];
@@ -125,6 +131,61 @@ export function run(body: FormData, signal: AbortSignal) {
 }
 export function pullModel(model: string, signal: AbortSignal) {
   return readStream<{ status: string; error?: string }>("pull", { model }, signal);
+}
+export async function importGGUF(
+  file: File,
+  signal: AbortSignal,
+  progress: (value: string) => void,
+) {
+  if (!file.name.toLowerCase().endsWith(".gguf") || (await file.slice(0, 4).text()) !== "GGUF")
+    throw Error("Choose a valid GGUF model file.");
+  const label = file.name
+    .slice(0, -5)
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+/, "")
+    .slice(0, 48);
+  let upload = "";
+  const size = 2_000_000;
+  try {
+    for (let offset = 0; offset < file.size; offset += size) {
+      signal.throwIfAborted();
+      const last = offset + size >= file.size;
+      progress(
+        last
+          ? "Registering model in Ollama…"
+          : `Importing · ${Math.floor((offset / file.size) * 100)}%`,
+      );
+      const response = await fetch("/api/import-gguf", {
+        method: "POST",
+        redirect: "error",
+        signal,
+        headers: {
+          "X-CSRFToken": csrf,
+          "X-Upload": upload,
+          "X-Offset": String(offset),
+          "X-Size": String(file.size),
+          "X-Model": label,
+        },
+        body: file.slice(offset, offset + size),
+      });
+      const data = await response.json();
+      if (!response.ok) throw Error(data.error || "Model import failed.");
+      if (data.model) {
+        upload = "";
+        return { model: String(data.model), tools: !!data.tools };
+      }
+      upload = data.upload;
+    }
+    throw Error("Incomplete transfer. Select the file again.");
+  } finally {
+    if (upload)
+      await fetch("/api/import-gguf", {
+        method: "POST",
+        redirect: "error",
+        headers: { "X-CSRFToken": csrf, "X-Upload": upload, "X-Cancel": "1" },
+      }).catch(() => {});
+  }
 }
 async function* readStream<T>(path: string, body: object, signal: AbortSignal): AsyncGenerator<T> {
   const stream = (await request(path, body, signal)).body;

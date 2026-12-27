@@ -184,7 +184,11 @@ function deviceOptions(state: Workspace) {
   const startup = localStorage.getItem(`${key}startup`);
   const saved = modelChoices(state).find((p) => `${p.id}@${p.revision}` === startup);
   return {
-    startup: saved ? String(saved.id) : startup === "local" || !state.desktop ? "local" : "desktop",
+    startup: saved ? String(saved.id) : "local",
+    textSize: localStorage.getItem(`${key}textSize`) || "standard",
+    width: localStorage.getItem(`${key}width`) || "standard",
+    starters: localStorage.getItem(`${key}starters`) !== "false",
+    compact: localStorage.getItem(`${key}compact`) === "true",
     enter: localStorage.getItem(`${key}enter`) !== "false",
     metrics: localStorage.getItem(`${key}metrics`) !== "false",
     confirm: localStorage.getItem(`${key}confirm`) === "true",
@@ -208,7 +212,7 @@ export default function Chat({
   const [page, setPage] = useState<Page>();
   const [setup, setSetup] = useState<"openai" | "ollama">();
   const [search, setSearch] = useState("");
-  const [collapsed, collapse] = useState(false);
+  const [collapsed, collapse] = useState(() => deviceOptions(state).compact);
   const [mobile, showMobile] = useState(false);
   const [messages, setMessages] = useState<Message[]>([]);
   const [chat, setChat] = useState<number>();
@@ -244,13 +248,7 @@ export default function Chat({
   const selected = choices.find((p) => String(p.id) === profile);
   const helium = selected?.provider === "gemini" && selected.model === "gemini-helium";
   const fast = helium && state.quick_models?.find((p) => p.id === `flash-lite:${profile}`);
-  const model =
-    selected || (profile === "desktop" && state.desktop)
-      ? profile
-      : profile === "auto" && state.profiles.length
-        ? "auto"
-        : "local";
-  const desktop = model === "desktop";
+  const model = selected ? profile : profile === "auto" && state.profiles.length ? "auto" : "local";
   const local = model === "local";
   const enabled = state.servers.filter((s) => s.enabled).length;
   const locked = busy || loading;
@@ -357,7 +355,7 @@ export default function Chat({
     body.set("effort", effort);
     if (!local && !options.tools) body.set("tools", "off");
     if (file) body.set("file", file);
-    if (!local && !desktop) body.set("share", "yes");
+    if (!local) body.set("share", "yes");
     keepBottom.current = true;
     setError("");
     setBusy(true);
@@ -482,7 +480,11 @@ export default function Chat({
       </div>
     ));
   return (
-    <div className={`shell${collapsed ? " collapsed" : ""}${mobile ? " expanded" : ""}`}>
+    <div
+      data-size={options.textSize}
+      data-width={options.width}
+      className={`shell${collapsed ? " collapsed" : ""}${mobile ? " expanded" : ""}`}
+    >
       {mobile && (
         <button
           type="button"
@@ -590,7 +592,6 @@ export default function Chat({
                 setEffort(choices.find((p) => String(p.id) === value)?.effort || "default");
               }}
             >
-              {state.desktop && <option value="desktop">Qwen3 · Local</option>}
               <option value="local">Tools only</option>
               {state.profiles.length > 0 && <option value="auto">Auto route</option>}
               {choices.map((p) => (
@@ -639,7 +640,7 @@ export default function Chat({
             {!messages.length && (
               <div className="welcome">
                 <Landscape />
-                {state.lite && !state.desktop && !state.profiles.length ? (
+                {state.desktop && !state.profiles.length ? (
                   <>
                     <h1>How would you like to connect?</h1>
                     <div className="setup-choices">
@@ -780,16 +781,7 @@ export default function Chat({
                 >
                   <Paperclip />
                 </button>
-                {desktop ? (
-                  <button
-                    type="button"
-                    className="connect"
-                    disabled={locked}
-                    onClick={() => open("Settings")}
-                  >
-                    <Layers /> Ollama on this PC
-                  </button>
-                ) : local ? (
+                {local ? (
                   <button
                     type="button"
                     className="connect"
@@ -806,7 +798,7 @@ export default function Chat({
                       aria-label="Reasoning effort"
                       disabled={
                         locked ||
-                        selected?.provider === "ollama" ||
+                        selected?.provider.endsWith("ollama") ||
                         selected?.provider === "compatible"
                       }
                       value={effort}
@@ -846,7 +838,7 @@ export default function Chat({
                 )}
               </div>
             </form>
-            {!messages.length && (
+            {!messages.length && options.starters && (
               <div className="starters">
                 {starters.map(({ label, icon: Icon, text }) => (
                   <button
@@ -893,24 +885,16 @@ export default function Chat({
                 setup={setup}
                 state={state}
                 refresh={refresh}
-                settings={
-                  <section className="editor item preferences">
-                    <h3>Chat on this device</h3>
-                    <label className="row between">
-                      Startup model
-                      <select
-                        value={deviceOptions(state).startup}
-                        onChange={(e) => setOption("startup", e.target.value)}
-                      >
-                        {state.desktop && <option value="desktop">Qwen3 · Local</option>}
-                        <option value="local">Tools only</option>
-                        {choices.map((p) => (
-                          <option key={p.id} value={p.id}>
-                            {p.name}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
+                selectProfile={(p) => {
+                  setProfile(String(p.id));
+                  setEffort(p.effort);
+                  setPage(undefined);
+                  setError("");
+                  input.current?.focus();
+                }}
+                appearance={
+                  <section className="editor preferences">
+                    <h3>Appearance</h3>
                     <label className="row between">
                       Dark mode
                       <input
@@ -918,6 +902,64 @@ export default function Chat({
                         checked={dark}
                         onChange={(e) => setDark(e.target.checked)}
                       />
+                    </label>
+                    <label className="row between">
+                      Chat text size
+                      <select
+                        value={options.textSize}
+                        onChange={(e) => setOption("textSize", e.target.value)}
+                      >
+                        <option value="small">Small</option>
+                        <option value="standard">Standard</option>
+                        <option value="large">Large</option>
+                      </select>
+                    </label>
+                    <label className="row between">
+                      Conversation width
+                      <select
+                        value={options.width}
+                        onChange={(e) => setOption("width", e.target.value)}
+                      >
+                        <option value="narrow">Narrow</option>
+                        <option value="standard">Standard</option>
+                        <option value="wide">Wide</option>
+                      </select>
+                    </label>
+                    <label className="row between">
+                      Show prompt shortcuts
+                      <input
+                        type="checkbox"
+                        checked={options.starters}
+                        onChange={(e) => setOption("starters", e.target.checked)}
+                      />
+                    </label>
+                    <label className="row between">
+                      Start with sidebar collapsed
+                      <input
+                        type="checkbox"
+                        checked={options.compact}
+                        onChange={(e) => setOption("compact", e.target.checked)}
+                      />
+                    </label>
+                    <div className="text-preview">Here is how your messages will look.</div>
+                  </section>
+                }
+                settings={
+                  <section className="editor preferences">
+                    <h3>Chat on this device</h3>
+                    <label className="row between">
+                      Startup model
+                      <select
+                        value={deviceOptions(state).startup}
+                        onChange={(e) => setOption("startup", e.target.value)}
+                      >
+                        <option value="local">Tools only</option>
+                        {choices.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.name}
+                          </option>
+                        ))}
+                      </select>
                     </label>
                     {(
                       [

@@ -45,7 +45,9 @@ class Server(Config):
 
 
 class Profile(Config):
-    provider: Literal["openai", "anthropic", "gemini", "openrouter", "ollama", "compatible"]
+    provider: Literal[
+        "openai", "anthropic", "gemini", "openrouter", "ollama", "system_ollama", "compatible"
+    ]
     model: str = Field(min_length=1, max_length=150)
     key: str | None = Field(default=None, max_length=4096)
     effort: Literal["default", "low", "medium", "high"] = "default"

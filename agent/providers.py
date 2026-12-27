@@ -12,12 +12,15 @@ from urllib.parse import urlsplit
 
 import httpx2 as httpx
 
+from . import local_models
+
 _BASES = {
     "openai": "https://api.openai.com/v1",
     "anthropic": "https://api.anthropic.com/v1",
     "gemini": "https://generativelanguage.googleapis.com/v1beta/openai",
     "openrouter": "https://openrouter.ai/api/v1",
     "ollama": "http://127.0.0.1:11434/v1",
+    "system_ollama": "http://127.0.0.1:11434/v1",
     "compatible": "",
 }
 _MODEL_ID = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_./:+@-]{0,149}")
@@ -26,7 +29,8 @@ _PREFERRED = {
     "anthropic": "claude-sonnet-4-6",
     "gemini": "gemini-helium",
     "openrouter": "openai/gpt-5.4-mini",
-    "ollama": "qwen3:8b",
+    "ollama": "",
+    "system_ollama": "",
 }
 
 
@@ -62,6 +66,8 @@ class CatalogError(ProviderError):
 def _endpoint(provider: str) -> str:
     if provider not in _BASES:
         raise ValueError("Unsupported model provider.")
+    if provider == "system_ollama" and os.getenv("RELAY_MANAGED_OLLAMA") != "1":
+        raise ValueError("Use the Relay desktop app to connect a separate Ollama installation.")
     base = _BASES[provider]
     if provider in ("compatible", "ollama"):
         base = os.getenv(f"RELAY_{provider.upper()}_URL", base)
@@ -84,10 +90,12 @@ def validate_profile(config: dict) -> None:
     model = config.get("model", "")
     if not _MODEL_ID.fullmatch(model):
         raise ValueError("Enter a model ID from your provider.")
-    if provider == "ollama" and model.lower().endswith(("-cloud", ":cloud")):
+    if provider in ("ollama", "system_ollama") and model.lower().endswith(("-cloud", ":cloud")):
         raise ValueError("Choose a model installed on the Ollama host.")
     key = config.get("key", "")
-    if not key and provider not in ("ollama", "compatible"):
+    if key and provider in ("ollama", "system_ollama"):
+        raise ValueError("Local models do not use API keys.")
+    if not key and provider not in ("ollama", "system_ollama", "compatible"):
         raise ValueError("An API key is required.")
     if not re.fullmatch(r"[!-~]{0,4096}", key):
         raise ValueError("Invalid API key format.")
@@ -96,7 +104,7 @@ def validate_profile(config: dict) -> None:
     if effort not in ("default", "low", "medium", "high"):
         raise ValueError("Choose a supported effort level.")
     if effort != "default":
-        if provider in ("compatible", "ollama"):
+        if provider in ("compatible", "ollama", "system_ollama"):
             raise ValueError("Use default effort for this provider.")
         if provider == "openai" and not model.startswith(("gpt-5", "gpt-6", "o3", "o4")):
             raise ValueError("Use default effort for this model.")
@@ -134,25 +142,30 @@ async def _metadata(client: httpx.AsyncClient, url: str, model: str = "") -> dic
         return result
 
 
-LOCAL_DOWNLOADS = {
-    "qwen3:1.7b": "Qwen3 1.7B · 1.4 GB",
-    "qwen3:0.6b": "Qwen3 0.6B · 523 MB",
-    "qwen3:4b": "Qwen3 4B · 2.5 GB",
-    "qwen3:8b": "Qwen3 8B · 5.2 GB",
-    "llama3.2:3b": "Llama 3.2 3B · 2 GB",
-}
+def valid_local_name(model) -> bool:
+    """Allow library names and publisher/model tags, never custom registry hosts or cloud aliases."""
+    return bool(
+        isinstance(model, str)
+        and len(model) <= 150
+        and re.fullmatch(
+            r"(?:[a-zA-Z0-9][\w-]*/)?[a-zA-Z0-9][\w.-]*(?::[a-zA-Z0-9][\w.-]*)?", model, re.ASCII
+        )
+        and ".." not in model
+        and not model.lower().endswith(("-cloud", ":cloud"))
+    )
 
 
 async def pull_local(model: str) -> AsyncIterator[str]:
     """Only named library models on Relay's private desktop daemon. Never forward upstream text."""
-    if model not in LOCAL_DOWNLOADS:
+    if not valid_local_name(model):
         raise ValueError("Unsupported model")
     try:
+        await asyncio.to_thread(local_models.ensure_runtime)
         async with (
             asyncio.timeout(3600),
             httpx.AsyncClient(trust_env=False, timeout=120, follow_redirects=False) as client,
             client.stream(
-                "POST", "http://127.0.0.1:11435/api/pull", json={"model": model, "stream": True}
+                "POST", local_models.ollama_origin() + "/api/pull", json={"model": model, "stream": True}
             ) as response,
         ):
             response.raise_for_status()
@@ -192,6 +205,11 @@ async def list_models(provider: str, key: str = "") -> dict:
     base = _BASES[provider]
     headers = {"Accept-Encoding": "identity"}
     if provider == "ollama":
+        try:
+            await asyncio.to_thread(local_models.ensure_runtime)
+        except ValueError as exc:
+            raise CatalogError(str(exc)) from None
+    if provider in ("ollama", "system_ollama"):
         endpoint = _endpoint(provider)
         base = endpoint.removesuffix("/v1/chat/completions")
         if key or urlsplit(base).hostname not in ("localhost", "127.0.0.1", "::1") or base == endpoint:
@@ -225,13 +243,13 @@ async def list_models(provider: str, key: str = "") -> dict:
                 if not isinstance(auth.get("data"), dict) or not auth["data"]:
                     raise CatalogError("OpenRouter could not verify the key.", 400)
             result = await _metadata(client, base + path)
-            rows = result["models" if provider in ("gemini", "ollama") else "data"]
+            rows = result["models" if provider in ("gemini", "ollama", "system_ollama") else "data"]
             if not isinstance(rows, list):
                 raise CatalogError("The provider returned an invalid model list.")
-            for row in rows[:32] if provider == "ollama" else rows:
+            for row in rows:
                 name = (
                     row.get("name", row.get("model", ""))
-                    if provider in ("gemini", "ollama")
+                    if provider in ("gemini", "ollama", "system_ollama")
                     else row.get("id")
                 )
                 if not isinstance(name, str) or (key and key in name):
@@ -249,7 +267,7 @@ async def list_models(provider: str, key: str = "") -> dict:
                     )
                 ):
                     continue
-                if provider == "ollama":
+                if provider in ("ollama", "system_ollama"):
                     if (
                         row.get("remote_host")
                         or row.get("remote_model")
@@ -269,13 +287,16 @@ async def list_models(provider: str, key: str = "") -> dict:
                 else:
                     candidates[name] = True
     except (TimeoutError, httpx.HTTPError):
-        if provider == "ollama":
+        if provider in ("ollama", "system_ollama"):
             raise CatalogError("Cannot reach local Ollama. Start Ollama and try again.") from None
         raise CatalogError("Could not reach the provider. Try again later.") from None
     except (AttributeError, KeyError, TypeError, ValueError, RecursionError):
         raise CatalogError("The provider returned invalid model metadata.") from None
     models = sorted(candidates, key=lambda name: (not candidates[name], name != _PREFERRED[provider]))
-    return {"models": models, "recommended": models[0] if models else ""}
+    result = {"models": models, "recommended": models[0] if models else ""}
+    if provider in ("ollama", "system_ollama"):
+        result["tools"] = candidates
+    return result
 
 
 def rank(profiles: list[dict], prompt: str, needs_tools: bool) -> list[dict]:
@@ -343,7 +364,7 @@ def _claude_messages(messages: list[dict]) -> dict:
 
 
 def _request(config: dict, messages: list[dict], tools: list[dict], limit: int) -> tuple[dict, dict]:
-    provider = config["provider"]
+    provider = "ollama" if config["provider"] == "system_ollama" else config["provider"]
     key = config.get("key", "")
     effort = config.get("effort", "default")
     headers = {"Accept": "text/event-stream", "Accept-Encoding": "identity"}
@@ -514,6 +535,11 @@ async def stream(
         raise ValueError("Invalid completion budget.")
     if tools and not config["tools"]:
         raise ValueError("This profile does not support tools.")
+    if config["provider"] == "ollama":
+        try:
+            await asyncio.to_thread(local_models.ensure_runtime)
+        except ValueError as exc:
+            raise ProviderError(str(exc)) from None
     url = _endpoint(config["provider"])
     headers, body = _request(config, messages, tools, max_tokens)
     reply = _Reply()
@@ -522,7 +548,9 @@ async def stream(
             asyncio.timeout(180),
             httpx.AsyncClient(
                 # A cold Ollama GPU runner can take over a minute to load the model.
-                timeout=httpx.Timeout(150 if config["provider"] == "ollama" else 60, connect=8),
+                timeout=httpx.Timeout(
+                    150 if config["provider"] in ("ollama", "system_ollama") else 60, connect=8
+                ),
                 trust_env=False,
                 follow_redirects=False,
             ) as client,

@@ -1,7 +1,7 @@
 [Setup]
 AppId=Relay.Local.Desktop
 AppName=Relay
-AppVersion=1.1.0
+AppVersion=1.2.0
 DefaultDirName={localappdata}\Programs\Relay
 PrivilegesRequired=lowest
 SetupArchitecture=x64
@@ -24,9 +24,6 @@ RestartApplications=no
 [Files]
 Source: "..\.local\offline\webview.exe"; Flags: dontcopy nocompression
 Source: "{#Stage}\*"; Excludes: "\.local\models\blobs\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
-#ifndef Lite
-Source: "{#Stage}\.local\models\blobs\*"; DestDir: "{app}\.local\models\blobs"; Flags: ignoreversion nocompression
-#endif
 
 [Icons]
 Name: "{userdesktop}\Relay"; Filename: "{app}\.local\desktop\Relay.exe"; WorkingDir: "{app}"; Check: CreateLinks

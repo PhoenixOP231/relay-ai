@@ -2,9 +2,9 @@
 
 ## Before a wider Windows release
 
-- Repeat disconnected Windows 10 and 11 installs with the CPU preview on clean machines. Verify first chat, upgrade, uninstall and data retention.
+- Repeat disconnected Windows 10 and 11 installs with the 1.2.0 installer on clean machines. Verify first chat, upgrade, uninstall and data retention.
 - Sign the installer and desktop launcher with a publisher certificate.
-- Test the upgrade path between the CPU and GPU builds, including cleanup of old runtime files.
+- Test large GGUF imports across different RAM and storage limits.
 
 ## Next experiments
 

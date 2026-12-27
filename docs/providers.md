@@ -2,9 +2,9 @@
 
 ### Connect with one key
 
-Open **Settings → Add model**. Choose your provider first, then paste the key in the password field. **Connect** asks the backend to read the selected provider's catalog without running inference. Relay recommends an ID only from that response and generates a profile name. Choose a model, review **Advanced settings** if needed and click **Save model**. Select that profile from the chat header. Saving is the first step that persists the new key. One provider's credential never authorizes a different provider.
+Open **Settings → Models → API key**. Choose your provider first, then paste the key in the password field. **Connect** asks the backend to read the selected provider's catalog without running inference. Relay recommends an ID only from that response and generates a profile name. Choose a model, review **Advanced settings** if needed and click **Save model**. Select that profile from the chat header. Saving is the first step that persists the new key. One provider's credential never authorizes a different provider.
 
-Ollama is keyless. Connect lists local completion models, checks their capabilities and ranks those with tools first. The first 32 installed entries are inspected. Use **Enter model manually** when your API token cannot list models, a model is missing, or the provider returns an unusually large list. The custom compatible endpoint uses manual configuration. Catalog membership does not guarantee tool support, inference access or pricing. Disable tool calls for text-only models.
+Ollama is keyless. Connect lists local completion models, checks their capabilities and ranks those with tools first. On the [Windows desktop](windows.md), choose **Models → Local model** to connect to a running Ollama installation, download a library model or import a single GGUF file. Use **Enter model manually** when your API token cannot list models, a model is missing, or the provider returns an unusually large list. The custom compatible endpoint uses manual configuration. Catalog membership does not guarantee tool support, inference access or pricing. Disable tool calls for text-only models.
 
 Catalog requests use the authenticated same-origin endpoint `POST /api/models`, limited to eight per minute per account. Only provider and optional key are accepted. Model metadata comes from [OpenAI](https://developers.openai.com/api/reference/resources/models/methods/list), [Anthropic](https://platform.claude.com/docs/en/api/models/list), [Gemini](https://ai.google.dev/api/models), [OpenRouter](https://openrouter.ai/docs/api/api-reference/models/list-models-user) or [local Ollama](https://docs.ollama.com/api/tags). Hosted discovery has been tested with controlled responses. Ollama discovery was tested against the local server.
 
@@ -14,7 +14,7 @@ Catalog requests use the authenticated same-origin endpoint `POST /api/models`, 
 
 Select a saved provider in the header. Relay shows the provider and model by the composer. Sending shares the prompt and relevant context with that destination. Enable **Confirm each send to a saved model** in Settings for a separate confirmation. Auto routing, fallback and external tool actions still need approval.
 
-**Startup model** applies the next time the workspace opens. It remembers a specific saved profile revision on this device. Editing or deleting that profile resets the startup choice to Qwen3 on desktop or Tools only on the web. Choose the updated profile again to restore it. Turn off **Let models use tools** for text-only chat without MCP discovery. Direct commands in Tools only still work.
+**Settings → Chat → Startup model** applies the next time the workspace opens. It remembers a specific saved profile revision on this device. Editing or deleting that profile resets the startup choice to Tools only. Choose the updated profile again to restore it. Turn off **Let models use tools** for text-only chat without MCP discovery. Direct commands in Tools only still work.
 
 ### Model examples
 

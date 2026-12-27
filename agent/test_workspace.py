@@ -69,14 +69,14 @@ class WorkspaceTests(TransactionTestCase):
                 self.assertFalse(desktop.is_staff)
                 self.assertEqual(Connection.objects.filter(owner=desktop, kind="server").count(), 1)
 
-    def test_lite_uses_explicit_profiles_without_bundled_qwen(self):
+    def test_desktop_only_uses_explicit_profiles(self):
         with (
             tempfile.TemporaryDirectory() as tmp,
-            self.settings(DESKTOP_DIR=Path("."), LITE=True, LOCAL=Path(tmp)),
+            self.settings(DESKTOP_DIR=Path("."), MANAGED_OLLAMA=True, LOCAL=Path(tmp)),
         ):
             state = self.client.get("/api/state").json()
-            self.assertTrue(state["lite"])
-            self.assertFalse(state["desktop"])
+            self.assertFalse(state["manage_local"])
+            self.assertTrue(state["desktop"])
             for share, status in [("no", 403), ("yes", 409)]:
                 response = self.client.post(
                     "/api/run", {"text": "hello", "profile": "desktop", "share": share}
@@ -95,19 +95,47 @@ class WorkspaceTests(TransactionTestCase):
             self.client.post("/api/run", {"text": "test", "profile": "desktop"}).status_code, 403
         )
 
-        async def stream(config, *args):
-            self.assertEqual(
-                (config["provider"], config["model"], config["fallback"]), ("ollama", "qwen3:1.7b", None)
-            )
-            yield {"type": "delta", "text": "Local answer"}
-
-        with self.settings(DESKTOP_DIR=Path(".")), patch.object(providers, "stream", stream):
-            events = self.run_agent("hello", profile="desktop")
-            self.assertEqual("".join(e["text"] for e in events if e["type"] == "delta"), "Local answer")
+        with self.settings(DESKTOP_DIR=Path(".")):
             pk = self.profile()
             self.assertEqual(
                 self.client.post("/api/run", {"text": "private", "profile": pk}).status_code, 403
             )
+
+    def test_import_requires_desktop_and_ordered_gguf_bytes(self):
+        def send(body, offset=0, token="", cancel=False):
+            return self.client.post(
+                "/api/import-gguf",
+                body,
+                content_type="application/octet-stream",
+                HTTP_X_UPLOAD=token,
+                HTTP_X_OFFSET=str(offset),
+                HTTP_X_SIZE="2000003",
+                HTTP_X_CANCEL="1" if cancel else "0",
+                HTTP_X_MODEL="example",
+            )
+
+        data = b"GGUF" + bytes(1999996)
+        self.assertEqual(send(data).status_code, 403)
+        with (
+            tempfile.TemporaryDirectory() as folder,
+            self.settings(MANAGED_OLLAMA=True, LOCAL=Path(folder)),
+        ):
+            self.assertEqual(send(data).status_code, 403)
+            self.user.username = "desktop:test"
+            self.user.save()
+            self.assertEqual(send(b"bad!" + data[4:]).status_code, 400)
+            token = send(data).json()["upload"]
+            self.assertEqual(send(b"abc", 2000000, "../escape").status_code, 400)
+            self.assertEqual(send(b"abcd", 1999999, token).status_code, 400)
+            with patch(
+                "agent.local_models._register", return_value={"model": "saved", "tools": False}
+            ) as register:
+                self.assertEqual(send(b"abc", 2000000, token).json()["model"], "saved")
+                register.assert_called_once()
+            self.assertEqual(send(b"abc", 2000000, token).status_code, 400)
+            token = send(data).json()["upload"]
+            self.assertEqual(send(b"", token=token, cancel=True).status_code, 200)
+            self.assertFalse(list((Path(folder) / "imports").iterdir()))
 
     def profile(self, name="Primary", **options):
         body = {

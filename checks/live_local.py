@@ -6,13 +6,12 @@ import tempfile
 from pathlib import Path
 
 import psycopg
-from native import launch_url, pg_env, start_services
+from native import launch_url, pg_env, start_postgres
 from playwright.sync_api import expect, sync_playwright
 from workspace import instance
 
 
 def verify_desktop():
-    start_services(postgres=False)
     with tempfile.TemporaryDirectory() as directory:
         env = {"RELAY_DESKTOP_DIR": directory, "RELAY_OLLAMA_URL": "http://127.0.0.1:11434/v1"}
         with instance(database_env=env) as (origin, _), sync_playwright() as p:
@@ -27,23 +26,25 @@ def verify_desktop():
             page.on("dialog", reject)
             page.goto(launch_url(origin, Path(directory)))
             model = page.get_by_label("Model", exact=True)
-            expect(model).to_have_value("desktop")
+            expect(model).to_have_value("local")
             expect(page.locator("textarea")).to_be_focused()
             assert page.url == origin + "/"
-            verify_calculation(page)
+            page.locator("textarea").fill("Calculate 1487 * 93")
+            page.get_by_role("button", name="Send message").click()
+            expect(page.get_by_text("138291", exact=True)).to_be_visible()
             assert not dialogs, dialogs
             page.context.clear_cookies()
             page.goto(launch_url(origin, Path(directory)))
-            expect(model).to_have_value("desktop")
-            page.get_by_role("button", name="Use the calculate MCP tool").first.click()
+            expect(model).to_have_value("local")
+            page.get_by_role("button", name="Calculate 1487").first.click()
             expect(page.get_by_role("button", name="Download Markdown")).to_be_visible()
             page.screenshot(path=".local/desktop-check.png")
             browser.close()
-            print("Desktop launch, Qwen3, and workspace recovery passed")
+            print("Desktop launch, Tools only, and workspace recovery passed")
 
 
 def verify():
-    start_services()
+    start_postgres()
     env = pg_env("relay_checks")
     username = "check_" + secrets.token_hex(5)
     with instance(database_env=env) as (origin, _), sync_playwright() as p:

@@ -17,11 +17,7 @@ if (
     and os.getenv("RELAY_OLLAMA_URL") in {"http://127.0.0.1:11434/v1", "http://127.0.0.1:11435/v1"}
 ):
     DESKTOP_DIR = Path(os.environ["RELAY_DESKTOP_DIR"])
-LITE = (
-    bool(DESKTOP_DIR)
-    and os.getenv("RELAY_LITE") == "1"
-    and os.getenv("RELAY_OLLAMA_URL") == "http://127.0.0.1:11435/v1"
-)
+MANAGED_OLLAMA = bool(DESKTOP_DIR) and os.getenv("RELAY_MANAGED_OLLAMA") == "1"
 DEBUG = False
 
 

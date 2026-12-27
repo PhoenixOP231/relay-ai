@@ -2,7 +2,6 @@
 
 import argparse
 import hashlib
-import json
 import os
 import shutil
 import subprocess
@@ -15,7 +14,6 @@ from build_desktop import build
 from native import LOCAL, ROOT
 
 CACHE = LOCAL / "offline"
-MODEL = Path("manifests/registry.ollama.ai/library/qwen3/1.7b")
 PYTHON_PATHS = r"""python313.zip
 .
 ..\..
@@ -128,7 +126,7 @@ def python_runtime(stage):
     )
 
 
-def stage_files(stage, *, cpu_only=False, lite=False):
+def stage_files(stage):
     # Never copy .local, the working venv, browser state, or a developer database.
     for pattern in (
         "LICENSE",
@@ -147,13 +145,11 @@ def stage_files(stage, *, cpu_only=False, lite=False):
     private = stage / ".local"
     build(private / "desktop")
     python_runtime(stage)
-    # Overwrite the edition on upgrades without deleting existing models or user data.
-    (stage / "relay/edition.txt").write_text("lite" if lite else "full", encoding="ascii")
     ollama = LOCAL / "ollama"
     verify(ollama / "ollama.exe", "7d8d05b2dad1811fe0b4a7a5b9372e78f8775e74233d99c635ebd0586bba625e")
     libraries = ollama / "lib/ollama"
     # CPU backends live at the root. GPU-specific redistributables occupy subdirectories.
-    files = libraries.glob("*") if cpu_only or lite else libraries.rglob("*")
+    files = libraries.glob("*")
     for file in [ollama / "ollama.exe", *files]:
         if file.is_file() and (file.suffix in {".dll", ".exe"} or file.name.endswith("_LICENSE")):
             target = private / file.relative_to(LOCAL)
@@ -165,27 +161,10 @@ def stage_files(stage, *, cpu_only=False, lite=False):
         "5934ed2ce0d15154bcdb9c85203210abac0da4314af34081e36df4599f90b226",
     )
     shutil.copyfile(license_file, private / "ollama/LICENSE.txt")
-    if lite:
-        return
-    manifest = LOCAL / "models" / MODEL
-    verify(manifest, "0f45bae8cd2fec097cf09b400b078cf42388a1f5702f4058d2d6d641a09db46d")
-    spec = json.loads(manifest.read_bytes())
-    target = private / "models" / MODEL
-    target.parent.mkdir(parents=True)
-    shutil.copyfile(manifest, target)
-    blobs = private / "models/blobs"
-    blobs.mkdir()
-    for layer in [spec["config"], *spec["layers"]]:
-        file = LOCAL / "models/blobs" / layer["digest"].replace(":", "-")
-        verify(file, layer["digest"].removeprefix("sha256:"))
-        os.link(file, blobs / file.name)
-        if layer["mediaType"].endswith(".license"):
-            shutil.copyfile(file, private / "models/Qwen3-LICENSE.txt")
 
 
-def compile_setup(compiler, stage, *, cpu_only=False, lite=False):
-    suffix = "-standard" if lite else "-cpu" if cpu_only else ""
-    name = f"Relay-Setup-x64{suffix}"
+def compile_setup(compiler, stage):
+    name = "Relay-Setup-x64-standard"
     subprocess.run(
         [
             compiler,
@@ -193,7 +172,6 @@ def compile_setup(compiler, stage, *, cpu_only=False, lite=False):
             f"/O{CACHE}",
             f"/F{name}",
             f"/DStage={stage}",
-            *(["/DLite"] if lite else []),
             ROOT / "desktop/Relay.iss",
         ],
         check=True,
@@ -210,17 +188,13 @@ def compile_setup(compiler, stage, *, cpu_only=False, lite=False):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    variants = parser.add_mutually_exclusive_group()
-    variants.add_argument("--cpu-only", action="store_true", help="Omit CUDA and Vulkan libraries")
-    variants.add_argument(
-        "--no-model", dest="lite", action="store_true", help="Bundle CPU Ollama without model weights"
-    )
-    args = parser.parse_args()
+    parser.add_argument("--no-model", action="store_true", help="Default, retained for existing scripts")
+    parser.parse_args()
     os.chdir(ROOT)
     compiler = prerequisites()
     with tempfile.TemporaryDirectory(dir=CACHE, prefix="payload-") as temp:
-        stage_files(Path(temp), cpu_only=args.cpu_only, lite=args.lite)
-        compile_setup(compiler, temp, cpu_only=args.cpu_only, lite=args.lite)
+        stage_files(Path(temp))
+        compile_setup(compiler, temp)
 
 
 if __name__ == "__main__":

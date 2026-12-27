@@ -18,6 +18,7 @@ export function Modal({
   }, []);
   return (
     <dialog
+      className={title === "Settings" ? "settings-dialog" : undefined}
       ref={ref}
       aria-labelledby="modal-title"
       onCancel={(e) => {

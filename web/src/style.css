@@ -950,55 +950,263 @@ summary {
 .modal-body .search {
   margin-bottom: 14px;
 }
-.guide {
-  margin-bottom: 18px;
-  border-radius: 12px;
+.modal-body .search input {
+  margin: 0;
+}
+/* A device preference applies to chat content and its live sample only. */
+.shell[data-size="small"] {
+  --chat-size: 14px;
+}
+.shell[data-size="large"] {
+  --chat-size: 19px;
+}
+.shell[data-width="wide"] {
+  --chat-width: 1000px;
+}
+.shell[data-width="narrow"] {
+  --chat-width: 600px;
+}
+.shell .content {
+  max-width: var(--chat-width, 740px);
+  width: calc(100% - 48px);
+}
+.shell :is(.user-message, article, .text-preview) {
+  font-size: var(--chat-size, 16px);
+}
+.settings-dialog:has(.settings-layout) {
+  width: min(810px, 95vw);
+}
+.settings-dialog:has(.settings-layout) .modal-body {
+  padding: 0;
+}
+.settings-layout {
+  display: grid;
+  grid-template-columns: 182px minmax(0, 1fr);
+  height: min(510px, 74dvh);
+}
+.settings-nav {
+  padding: 20px 12px;
   background: var(--panel);
+  border-right: 1px solid var(--line);
 }
-.guide > summary {
-  list-style: none;
-  padding: 13px 14px;
-  border-radius: inherit;
+.settings-nav button {
+  width: 100%;
+  justify-content: flex-start;
+  padding: 12px;
+  gap: 11px;
+  margin-bottom: 4px;
+  color: var(--muted);
 }
-.guide > summary::-webkit-details-marker {
-  display: none;
+:where(.settings-nav) button[aria-pressed="true"] {
+  background: var(--field);
+  color: var(--ink);
+  box-shadow: var(--shadow);
+  font-weight: 650;
 }
-.guide svg:first-child {
+.settings-nav :where(button[aria-pressed="true"]) svg,
+.help-link svg {
   color: var(--accent);
 }
-.guide svg:last-child {
-  margin-left: auto;
+:where(.settings-nav) button:last-child {
+  margin-top: 16px;
 }
-.guide[open] svg:last-child {
-  transform: rotate(180deg);
+.settings-pane {
+  overflow: auto;
+  min-width: 0;
+  padding: 25px 28px 32px;
+  overscroll-behavior: contain;
 }
-.guide > div {
-  padding: 0 15px 8px;
+.settings-pane h3 {
+  font-size: 21px;
+  margin: 0 0 7px;
 }
-.guide h3 {
+.settings-pane h4 {
+  margin: 0;
   font-size: 15px;
-  margin: 6px 0 8px;
+  font-weight: 630;
+}
+.settings-pane .preferences {
+  gap: 0;
+}
+.preferences > label {
+  min-height: 62px;
+  padding: 13px 0;
+  border-bottom: 1px solid var(--line);
+}
+.preferences > label:last-of-type {
+  border: 0;
+}
+:where(.preferences) .name small {
+  line-height: 1.4;
+  margin-top: 5px;
+}
+.text-preview {
+  padding: 16px;
+  background: var(--panel);
+  border-radius: 12px;
+  line-height: 1.6;
+}
+.model-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin: 22px 0 26px;
+}
+.model-actions button {
+  text-align: left;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-start;
+  gap: 14px;
+  background: var(--field);
+  border: 1px solid var(--line);
+  padding: 17px;
+  border-radius: 14px;
+  box-shadow: var(--shadow);
+}
+:where(.model-actions) button:hover,
+.settings-dialog :where(.file-zone:hover) {
+  border-color: var(--accent);
+  background: var(--field);
+}
+.file-zone svg,
+.model-actions button svg {
+  width: 23px;
+  height: 23px;
+  color: var(--accent);
+}
+.model-actions b {
+  display: block;
+  font-size: 16px;
+  font-weight: 640;
+}
+.model-actions small,
+.file-zone small {
+  display: block;
+  font-weight: 400;
+  margin-top: 4px;
+  line-height: 1.45;
+}
+.saved-title {
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 9px;
+  margin-bottom: 12px;
+}
+.settings-pane .item {
+  border-top: none;
+  border-bottom: 1px solid var(--line);
+  margin: 0;
+  padding: 10px 0;
+  overflow-wrap: anywhere;
+}
+.help-link {
+  margin-top: 10px;
+  padding-left: 0;
+  color: var(--muted);
+}
+.settings-dialog .modal-body:has(.settings-layout) > :is([role="alert"], [role="status"]) {
+  position: sticky;
+  bottom: 0;
+  padding: 12px 22px;
+  margin: 0;
 }
 .guide details {
   border-top: 1px solid var(--line);
+  font-size: 14px;
 }
 .guide details summary {
-  padding: 10px 0;
-  font-size: 14px;
-  font-weight: 600;
+  padding: 13px 0;
+  font-weight: 620;
+  cursor: pointer;
+  font-size: 15px;
 }
-.guide details summary::marker {
+.guide summary::marker {
   color: var(--accent);
 }
-.guide > summary:hover {
-  background: var(--hover);
+.guide ol {
+  padding-left: 22px;
+  margin: 0 0 18px;
 }
-.guide p {
+.guide li {
+  padding-left: 4px;
+  margin-bottom: 10px;
+}
+.guide li::marker {
+  color: var(--accent);
+  font-weight: 650;
+}
+.guide details p {
   color: var(--ink);
-  margin-bottom: 12px;
 }
-.modal-body .search input {
-  margin: 0;
+.source-switch {
+  display: flex;
+  background: var(--panel);
+  padding: 4px;
+  border-radius: 11px;
+  gap: 3px;
+}
+.source-switch button {
+  flex: 1;
+  padding-inline: 5px;
+  font-size: 13px;
+}
+:where(.source-switch) button[aria-pressed="true"] {
+  background: var(--field);
+  color: var(--accent);
+  box-shadow: var(--shadow);
+}
+.settings-dialog .file-zone {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 30px 12px;
+  border: 1px dashed var(--stroke);
+  border-radius: 12px;
+  background: var(--field);
+}
+@media (max-width: 700px) {
+  .settings-layout {
+    grid-template-columns: 100%;
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .settings-nav {
+    display: flex;
+    overflow-x: auto;
+    gap: 4px;
+    padding: 10px 8px;
+    border: 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .settings-nav button,
+  :where(.settings-nav) button:last-child {
+    margin: 0;
+    flex-direction: column;
+    justify-content: center;
+    padding: 7px 5px;
+    gap: 4px;
+    font-size: 12px;
+  }
+  .settings-pane {
+    padding: 20px 16px;
+  }
+  .model-actions {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+  .model-actions button {
+    flex-direction: row;
+    padding: 13px;
+    align-items: center;
+  }
+  .settings-pane .item > .row {
+    flex-wrap: wrap;
+  }
+  .settings-pane .item .name {
+    min-width: 125px;
+  }
+  .shell .content {
+    width: calc(100% - 28px);
+  }
 }
 .modal-body [role="alert"],
 .modal-body [role="status"] {

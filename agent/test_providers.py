@@ -62,6 +62,20 @@ class ProviderTests(unittest.IsolatedAsyncioTestCase):
             return [item async for item in stream(profile, messages, TOOLS, 200)]
 
     async def test_private_ollama_download_and_error_redaction(self):
+        from .providers import valid_local_name
+
+        for valid in ["smollm2:135m", "publisher/custom-chat:v2.1", "gemma3"]:
+            self.assertTrue(valid_local_name(valid))
+        for invalid in [
+            "registry.example/name",
+            "https://host/model",
+            "../path",
+            "foo:cloud",
+            "bad path",
+            "model-cloud",
+            None,
+        ]:
+            self.assertFalse(valid_local_name(invalid))
         progress = '{"total": 20, "completed": 5}\n{"status": "success"}\n'
         with self.transport(httpx.Response(200, text=progress)):
             events = [json.loads(line) async for line in pull_local("qwen3:1.7b")]
@@ -150,7 +164,11 @@ class ProviderTests(unittest.IsolatedAsyncioTestCase):
         ):
             self.assertEqual(
                 await list_models("ollama"),
-                {"models": ["local:latest", "text:latest"], "recommended": "local:latest"},
+                {
+                    "models": ["local:latest", "text:latest"],
+                    "recommended": "local:latest",
+                    "tools": {"local:latest": True, "text:latest": False},
+                },
             )
         self.assertEqual([r.url.path for r in self.sent], ["/api/tags"] + ["/api/show"] * 4)
         self.assertTrue(all("authorization" not in r.headers for r in self.sent))
@@ -175,10 +193,12 @@ class ProviderTests(unittest.IsolatedAsyncioTestCase):
             ("openrouter", "openai/gpt-5.4-mini", "openrouter.ai", "medium"),
             ("gemini", "gemini-helium", "generativelanguage.googleapis.com", "medium"),
             ("ollama", "qwen3:8b", "127.0.0.1", "default"),
+            ("system_ollama", "smollm2:135m", "127.0.0.1", "default"),
             ("compatible", "user-defined", "model.example.org", "default"),
         ]
         with patch.dict(
             os.environ,
+            RELAY_MANAGED_OLLAMA="1",
             RELAY_COMPATIBLE_URL="https://model.example.org/v1",
             RELAY_OLLAMA_URL="http://127.0.0.1:11434/v1",
         ):
@@ -190,7 +210,13 @@ class ProviderTests(unittest.IsolatedAsyncioTestCase):
                             frame({"content": "!"}, "stop"),
                             {"choices": [], "usage": {"prompt_tokens": 12, "completion_tokens": 6}},
                         ),
-                        profile={**PROFILE, "provider": provider, "model": model, "effort": effort},
+                        profile={
+                            **PROFILE,
+                            "provider": provider,
+                            "model": model,
+                            "effort": effort,
+                            "key": "" if provider.endswith("ollama") else "test-only",
+                        },
                     )
                     self.assertEqual(
                         events,
@@ -202,7 +228,10 @@ class ProviderTests(unittest.IsolatedAsyncioTestCase):
                     )
                     (request,) = self.sent
                     self.assertEqual(request.url.host, hostname)
-                    self.assertEqual(request.headers["Authorization"], "Bearer test-only")
+                    if provider.endswith("ollama"):
+                        self.assertNotIn("Authorization", request.headers)
+                    else:
+                        self.assertEqual(request.headers["Authorization"], "Bearer test-only")
                     body = json.loads(request.content)
                     self.assertNotIn(PROFILE["key"], str(body))
                     self.assertEqual(body["tools"][0]["function"]["name"], "clock")

@@ -3,7 +3,8 @@ param(
     [Parameter(Mandatory=$true)][string]$Installer,
     [ValidatePattern('^[0-9a-fA-F]{64}$')][string]$ExpectedSHA256,
     [string]$SerialPort,
-    [switch]$Upgrade
+    [switch]$Upgrade,
+    [switch]$Standard
 )
 $ErrorActionPreference = 'Stop'
 $root = Join-Path $env:LOCALAPPDATA 'Programs\Relay'
@@ -45,6 +46,19 @@ function Get-LocalJson([string]$Url) {
     $client = New-Object System.Net.WebClient
     $client.Proxy = $null
     try { $client.DownloadString($Url) | ConvertFrom-Json } finally { $client.Dispose() }
+}
+function Wait-Control($App, [string]$Name) {
+    $until = (Get-Date).AddSeconds(25)
+    do {
+        $control = Find-Control $App $Name
+        if ($control) { return $control }
+        Start-Sleep -Milliseconds 400
+    } while ((Get-Date) -lt $until)
+    throw "Missing control $Name"
+}
+function Invoke-Control($App, [string]$Name) {
+    $control = Wait-Control $App $Name
+    $control.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
 }
 try {
     $os = Get-CimInstance Win32_OperatingSystem
@@ -101,12 +115,23 @@ try {
         Write-Result 'Previous conversation and vault key preserved'
     }
     $model = (Find-Control $app 'Model').GetCurrentPropertyValue([Windows.Automation.ValuePattern]::ValueProperty)
-    if ($model -notlike 'Qwen3 * Local') { throw "Unexpected model $model" }
+    if ($Standard) {
+        if ($model -ne 'Tools only') { throw "Unexpected model $model" }
+        if (Get-Process ollama -ErrorAction SilentlyContinue) { throw 'Ollama started before use' }
+        Invoke-Control $app 'Use an API key'
+        $null = Wait-Control $app 'API key'
+        Invoke-Control $app 'Close'
+        Invoke-Control $app 'Use a local model'
+        $null = Wait-Control $app 'Import GGUF'
+        Invoke-Control $app 'Close'
+        Write-Result 'API and model download setup available, no local runtime started'
+    } elseif ($model -notlike 'Qwen3 * Local') { throw "Unexpected model $model" }
     $status = Get-LocalJson 'http://127.0.0.1:18766/healthz'
     if (!$status.desktop -or !$status.ok) { throw 'Desktop health check failed' }
     Write-Result "App launched, both shortcuts present, model=$model"
-    $box = Find-Control $app 'Message'
+    $box = Wait-Control $app 'Message'
     $query = 'Use the calculate MCP tool to compute 1487 * 93. Call the tool, then report just the numeric result.'
+    if ($Standard) { $query = 'Calculate 1487 * 93' }
     $box.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue($query)
     Start-Sleep -Seconds 1
     $btn = Find-Control $app 'Send message'
@@ -122,9 +147,14 @@ try {
         if ($last -match 'run\.failed') { throw 'Agent run failed' }
     } while ((Get-Date) -lt $until)
     if (!($last -match 'run\.completed')) { throw 'No new completed run' }
-    $models = @( (Get-LocalJson 'http://127.0.0.1:11435/api/ps').models )
-    if (!$models.Count -or $models[0].size_vram -ne 0) { throw 'CPU-only inference not verified' }
-    Write-Result "Loaded $($models[0].name) VRAM=$($models[0].size_vram)"
+    if ($Standard) {
+        if (Get-Process ollama -ErrorAction SilentlyContinue) { throw 'Unexpected model load' }
+        Write-Result 'No model loaded or required for Tools only'
+    } else {
+        $models = @( (Get-LocalJson 'http://127.0.0.1:11435/api/ps').models )
+        if (!$models.Count -or $models[0].name -ne 'qwen3:1.7b' -or $models[0].size_vram -ne 0) { throw 'CPU-only inference not verified' }
+        Write-Result "Loaded $($models[0].name) VRAM=$($models[0].size_vram)"
+    }
     # Use only the freshly installed runtime, after the UI has finished running.
     $check = "import sqlite3,json; db=sqlite3.connect('.local/relay.sqlite3'); s,a,e=db.execute('select status,answer,events from agent_run order by created desc limit 1').fetchone(); assert s=='completed' and '138291' in a.replace(',',''); assert any(t.get('name')=='calculate' and t.get('status')=='success' for t in json.loads(e))"
     Push-Location $root
@@ -142,8 +172,9 @@ try {
     $app = Wait-Chat
     $window = [Windows.Automation.AutomationElement]::FromHandle($app.MainWindowHandle)
     $elements = $window.FindAll([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.Condition]::TrueCondition)
-    if (!($elements | Where-Object { $_.Current.Name -like 'Use the calculate MCP tool*' })) { throw 'Missing history' }
-    Write-Result 'PASS: offline installation, CPU inference, MCP, shutdown, shortcut and persisted chat'
+    $prefix = $query.Substring(0, 14)
+    if (!($elements | Where-Object { $_.Current.Name -like "$prefix*" })) { throw 'Missing history' }
+    Write-Result "PASS: offline installation, $model, MCP, shutdown, shortcut and persisted chat"
 } catch {
     Write-Result "FAIL line $($_.InvocationInfo.ScriptLineNumber) $($_.Exception.Message)"
     foreach ($file in @("$root\.local\relay-18766.log", "$root\.local\ollama.log", "$env:TEMP\relay-setup.log")) {

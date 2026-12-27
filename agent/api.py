@@ -108,15 +108,6 @@ def desktop_login(request):
     return JsonResponse({"ok": True})
 
 
-def desktop_model():
-    if not settings.DESKTOP_DIR:
-        return False
-    return (
-        not settings.LITE
-        or (settings.LOCAL / "models/manifests/registry.ollama.ai/library/qwen3/1.7b").is_file()
-    )
-
-
 def state(request):
     user = request.user
     result = {"csrf": get_token(request), "registration": settings.REGISTRATION, "user": None}
@@ -126,11 +117,8 @@ def state(request):
         profiles = [unpack(r) for r in rows if r.kind == "profile"]
         result.update(
             user="Desktop" if user.username.startswith("desktop:") else user.username,
-            desktop=desktop_model(),
-            lite=settings.LITE,
-            downloads=providers.LOCAL_DOWNLOADS
-            if settings.LITE and user.username.startswith("desktop:")
-            else {},
+            desktop=bool(settings.DESKTOP_DIR),
+            manage_local=settings.MANAGED_OLLAMA and user.username.startswith("desktop:"),
             preferences={"memory": prefs.memory, "retention": prefs.retention},
             memories=list(
                 Memory.objects.filter(owner=user, expires__gt=timezone.now()).values(
@@ -214,23 +202,18 @@ def begin(request):
     if not 1 <= len(text) <= 16000:
         return error("Enter 1 to 16,000 characters.")
     profile = data.get("profile", "local")
-    desktop = profile == "desktop" and desktop_model()
-    if not desktop and profile != "local" and data.get("share") != "yes":
+    if profile != "local" and data.get("share") != "yes":
         return error("Confirm sharing with the selected model.", 403)
     effort = data.get("effort", "default")
     if effort not in ("default", "low", "medium", "high"):
         return error("Invalid reasoning effort.")
     rows = list(Connection.objects.filter(owner=user))
-    if (
-        not desktop
-        and profile not in {"auto", "local"}
-        and not any(
-            r.kind == "profile"
-            and str(r.pk) == profile.removeprefix("flash-lite:")
-            and data.get("revision") == r.updated.isoformat()
-            and (not profile.startswith("flash-lite:") or providers.flash_lite(unpack(r)))
-            for r in rows
-        )
+    if profile not in {"auto", "local"} and not any(
+        r.kind == "profile"
+        and str(r.pk) == profile.removeprefix("flash-lite:")
+        and data.get("revision") == r.updated.isoformat()
+        and (not profile.startswith("flash-lite:") or providers.flash_lite(unpack(r)))
+        for r in rows
     ):
         return error("Model settings changed. Refresh and confirm the destination again.", 409)
     secret_values = tuple(
@@ -343,6 +326,21 @@ def api(request, action, pk=None):
             return error("Method not allowed.", 405)
         user = request.user
         identity = str(user.pk) if user.is_authenticated else request.META.get("REMOTE_ADDR", "")
+        if action == "import-gguf":
+            if (
+                not settings.MANAGED_OLLAMA
+                or not user.is_authenticated
+                or not user.username.startswith("desktop:")
+            ):
+                return error("Use the Desktop workspace to import models.", 403)
+            from .local_models import import_chunk
+
+            try:
+                return JsonResponse(import_chunk(request))
+            except ValueError as exc:
+                return error(str(exc))
+            except OSError:
+                return error("Could not store the model. Check free disk space and retry.", 507)
         scope = "auth" if action in ("login", "register", "desktop") else "general"
         if not limit(identity, scope, 12 if scope == "auth" else 180):
             return error("Too many requests. Retry in a minute.", 429)
@@ -368,10 +366,10 @@ def api(request, action, pk=None):
             if not isinstance(data, dict):
                 return error("Expected a JSON object.")
             if action == "pull":
-                if not settings.LITE or not user.username.startswith("desktop:"):
+                if not settings.MANAGED_OLLAMA or not user.username.startswith("desktop:"):
                     return error("Use the installed Desktop workspace to download models.", 403)
-                if set(data) != {"model"} or data["model"] not in providers.LOCAL_DOWNLOADS:
-                    return error("Choose a supported local model.")
+                if set(data) != {"model"} or not providers.valid_local_name(data["model"]):
+                    return error("Use a local Ollama name like llama3.2:3b or publisher/model:tag.")
                 if not limit(identity, "pull", 4):
                     return error("Too many download attempts. Retry in a minute.", 429)
                 return StreamingHttpResponse(

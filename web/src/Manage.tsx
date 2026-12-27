@@ -1,9 +1,14 @@
 import {
   BookOpen,
-  ChevronDown,
+  Brain,
   ChevronLeft,
   Download,
+  FileUp,
+  HardDrive,
+  KeyRound,
   LoaderCircle,
+  MessagesSquare,
+  Palette,
   Pencil,
   PlugZap,
   Plus,
@@ -16,6 +21,7 @@ import {
   download,
   efforts,
   errorText,
+  importGGUF,
   type Profile,
   pullModel,
   type Server,
@@ -28,6 +34,7 @@ const providers = {
   gemini: "Google Gemini",
   openrouter: "OpenRouter",
   ollama: "Ollama",
+  system_ollama: "Ollama on this PC (port 11434)",
   compatible: "OpenAI compatible",
 };
 const transports = { builtin: "Built-in", stdio: "Standard I/O", http: "Streamable HTTP" };
@@ -36,7 +43,7 @@ type Discovery = {
   resources: unknown[];
   prompts: unknown[];
 };
-type ModelList = { models: string[]; recommended: string };
+type ModelList = { models: string[]; recommended: string; tools?: Record<string, boolean> };
 function profileName(provider: Profile["provider"], model: string, profiles: Profile[]) {
   const base = `${providers[provider]} ${model.replace(/[^\w .@()+-]/g, " ")}`
     .trim()
@@ -91,34 +98,51 @@ function num(
     </label>
   );
 }
-function ModelDownload({
-  choices,
+type Source = "Installed" | "Download" | "Import GGUF";
+
+function LocalModel({
+  source,
   ready,
 }: {
-  choices: Record<string, string>;
-  ready: (id: string) => void;
+  source: Source;
+  ready: (name: string, tools: boolean) => void;
 }) {
-  const [id, choose] = useState(Object.keys(choices)[0]);
+  const [id, choose] = useState("");
   const [status, report] = useState("");
   const [error, fail] = useState("");
   const active = useRef<AbortController | null>(null);
+  const browse = useRef<HTMLInputElement>(null);
   useEffect(() => () => active.current?.abort(), []);
-  async function start() {
+  async function start(file?: File) {
     if (active.current) return;
     const controller = new AbortController();
     active.current = controller;
     fail("");
-    report("Starting download…");
+    report(file ? "Reading file…" : "Starting download…");
     try {
-      for await (const event of pullModel(id, controller.signal)) {
+      if (file) {
+        const result = await importGGUF(file, controller.signal, report);
+        if (!controller.signal.aborted) ready(result.model, result.tools);
+        return;
+      }
+      const name = id.trim();
+      for await (const event of pullModel(name, controller.signal)) {
         if (event.error) throw Error(event.error);
         if (event.status === "ready") {
-          ready(id);
+          report("Checking model support…");
+          const catalog = await api<ModelList>("models", { provider: "ollama" });
+          const saved = catalog.models.find(
+            (m) =>
+              m.toLowerCase() === name.toLowerCase() ||
+              m.toLowerCase() === `${name.toLowerCase()}:latest`,
+          );
+          if (!saved) throw Error("No chat model found. Choose a local text generation model.");
+          if (!controller.signal.aborted) ready(saved, catalog.tools?.[saved] ?? false);
           return;
         }
         report(event.status);
       }
-      throw Error("Download stopped. Try again.");
+      throw Error("The transfer stopped before completion.");
     } catch (e) {
       if (!controller.signal.aborted) fail(errorText(e));
     } finally {
@@ -127,48 +151,88 @@ function ModelDownload({
     }
   }
   return (
-    <section className="item editor">
-      <h3>Download a local model</h3>
-      <small>
-        Ollama is included. Choose a model to download once and use offline. Sizes are approximate.
-      </small>
-      <label>
-        Model to download
-        <select disabled={!!status} value={id} onChange={(e) => choose(e.target.value)}>
-          {Object.entries(choices).map(([value, label]) => (
-            <option key={value} value={value}>
-              {label}
-            </option>
-          ))}
-        </select>
-      </label>
-      <small>
-        Downloads from{" "}
-        <a href={`https://ollama.com/library/${id}`} target="_blank" rel="noreferrer">
-          Ollama’s library
-        </a>{" "}
-        under the model’s license. Keep this panel open during the download.
-      </small>
-      {status ? (
+    <div className="editor transfer">
+      {source === "Import GGUF" ? (
+        <>
+          <input
+            ref={browse}
+            hidden
+            type="file"
+            aria-label="GGUF file"
+            accept=".gguf"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              e.target.value = "";
+              if (file) void start(file);
+            }}
+          />
+          <button
+            type="button"
+            className="file-zone"
+            disabled={!!status}
+            onClick={() => browse.current?.click()}
+          >
+            <FileUp />
+            <b>Choose a GGUF file</b>
+            <small>Open Downloads and select a single .gguf chat model</small>
+          </button>
+          <small>
+            Relay keeps your original file. Allow twice its size in free space during import. Only
+            open models from sources you trust.
+          </small>
+        </>
+      ) : (
+        <>
+          <label>
+            Ollama model name
+            <input
+              value={id}
+              disabled={!!status}
+              maxLength={150}
+              placeholder="e.g. llama3.2:3b"
+              onChange={(e) => choose(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  if (id.trim()) void start();
+                }
+              }}
+            />
+          </label>
+          <small>
+            Paste a model name or publisher/model:tag from the{" "}
+            <a href="https://ollama.com/library" target="_blank" rel="noreferrer">
+              Ollama library
+            </a>
+            . Check the size and license first.
+          </small>
+          {!status && (
+            <button
+              type="button"
+              className="primary"
+              disabled={!id.trim()}
+              onClick={() => void start()}
+            >
+              <Download /> Download model
+            </button>
+          )}
+        </>
+      )}
+      {status && (
         <div className="row between">
           <small role="status">{status}</small>
           <button type="button" className="outline" onClick={() => active.current?.abort()}>
             Cancel
           </button>
         </div>
-      ) : (
-        <button type="button" className="outline" onClick={() => void start()}>
-          <Download /> Download model
-        </button>
       )}
       {error && <div role="alert">{error}</div>}
-    </section>
+    </div>
   );
 }
-
 function Editor({
   entry,
-  downloads,
+  manageLocal,
   profiles,
   perform,
   clearError,
@@ -176,7 +240,7 @@ function Editor({
   back,
 }: {
   entry: Entry;
-  downloads?: Record<string, string>;
+  manageLocal?: boolean;
   profiles: Profile[];
   perform: (action: () => Promise<void>) => Promise<void>;
   clearError: () => void;
@@ -199,6 +263,9 @@ function Editor({
   const [name, setName] = useState(entry.kind === "profile" ? entry.data?.name : undefined);
   const discoverable = entry.kind === "profile" && !id && provider !== "compatible";
   const connect = discoverable && !manual && !catalog;
+  const [source, setSource] = useState<Source>("Installed");
+  const isLocal = provider === "ollama" || provider === "system_ollama";
+  const transfer = manageLocal && provider === "ollama" && connect && source !== "Installed";
   function resetModels() {
     clearError();
     setEffort("default");
@@ -207,6 +274,7 @@ function Editor({
   }
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (transfer) return;
     const form = e.currentTarget;
     const d = Object.fromEntries(new FormData(form));
     const key = String(d.key || "").trim() || undefined;
@@ -381,29 +449,52 @@ function Editor({
               disabled={!!entry.data?.has_key}
               value={provider}
               onChange={(e) => {
+                setSource("Installed");
                 setProvider(e.target.value as Profile["provider"]);
                 setManual(false);
                 resetModels();
               }}
             >
-              {Object.entries(providers).map(([v, l]) => (
-                <option key={v} value={v}>
-                  {l}
-                </option>
-              ))}
+              {Object.entries(providers)
+                .filter(([v]) => v !== "system_ollama" || manageLocal || provider === v)
+                .map(([v, l]) => (
+                  <option key={v} value={v}>
+                    {l}
+                  </option>
+                ))}
             </select>
           </label>
-          {provider === "ollama" && downloads && Object.keys(downloads).length > 0 && connect && (
-            <ModelDownload
-              choices={downloads}
-              ready={(id) => {
-                clearError();
-                setCatalog({ models: [id], recommended: id });
-                setModel(id);
-              }}
-            />
+          {provider === "ollama" && manageLocal && connect && (
+            <>
+              <div className="source-switch">
+                {(["Installed", "Download", "Import GGUF"] as const).map((s) => (
+                  <button
+                    type="button"
+                    key={s}
+                    aria-pressed={s === source}
+                    onClick={() => {
+                      clearError();
+                      setSource(s);
+                    }}
+                  >
+                    {s}
+                  </button>
+                ))}
+              </div>
+              {transfer && (
+                <LocalModel
+                  key={source}
+                  source={source}
+                  ready={(id, tools) => {
+                    clearError();
+                    setCatalog({ models: [id], recommended: id, tools: { [id]: tools } });
+                    setModel(id);
+                  }}
+                />
+              )}
+            </>
           )}
-          {provider !== "ollama" && (
+          {!isLocal && (
             <label>
               API key
               <input
@@ -421,9 +512,9 @@ function Editor({
               />
             </label>
           )}
-          {connect ? (
+          {transfer ? null : connect ? (
             <small>
-              {provider === "ollama"
+              {isLocal
                 ? "Choose Connect to list models already installed in Ollama."
                 : `Connect sends this key to ${providers[provider]} to list available models. Relay stores it only after you save.`}
             </small>
@@ -467,6 +558,9 @@ function Editor({
                   onChange={(e) => setName(e.target.value)}
                 />
               </label>
+              {catalog?.tools?.[model] === false && (
+                <small>This model supports text chat. Tool calls are off for this profile.</small>
+              )}
               <details>
                 <summary>Advanced settings</summary>
                 <div className="editor">
@@ -474,7 +568,8 @@ function Editor({
                     <input
                       type="checkbox"
                       name="tools"
-                      defaultChecked={entry.data?.tools ?? true}
+                      key={model}
+                      defaultChecked={entry.data?.tools ?? catalog?.tools?.[model] ?? true}
                     />
                     Model supports tool calls
                   </label>
@@ -483,7 +578,7 @@ function Editor({
                       Reasoning effort
                       <select
                         value={effort}
-                        disabled={provider === "ollama" || provider === "compatible"}
+                        disabled={isLocal || provider === "compatible"}
                         onChange={(e) => setEffort(e.target.value)}
                       >
                         {efforts.map((v) => (
@@ -556,10 +651,12 @@ function Editor({
           )}
         </>
       )}
-      <button type="submit" className="primary">
-        {connect ? "Connect" : `Save ${entry.kind === "profile" ? "model" : entry.kind}`}
-      </button>
-      {discoverable && (
+      {!transfer && (
+        <button type="submit" className="primary">
+          {connect ? "Connect" : `Save ${entry.kind === "profile" ? "model" : entry.kind}`}
+        </button>
+      )}
+      {!transfer && discoverable && (
         <button
           type="button"
           className="link"
@@ -580,12 +677,14 @@ function Item({
   info,
   children,
   edit,
+  use,
   remove,
 }: {
   title: string;
   info: string;
   children?: ReactNode;
   edit: () => void;
+  use?: () => void;
   remove: () => void;
 }) {
   return (
@@ -595,6 +694,11 @@ function Item({
           <b>{title}</b>
           <small>{info}</small>
         </div>
+        {use && (
+          <button type="button" className="outline" onClick={use}>
+            Use now
+          </button>
+        )}
         <button
           className="icon"
           type="button"
@@ -625,6 +729,8 @@ export default function Manage({
   refresh,
   compose,
   settings,
+  appearance,
+  selectProfile,
 }: {
   page: string;
   setup?: "openai" | "ollama";
@@ -632,7 +738,10 @@ export default function Manage({
   refresh: () => Promise<void>;
   compose: (command: string) => void;
   settings: ReactNode;
+  appearance: ReactNode;
+  selectProfile: (profile: Profile) => void;
 }) {
+  const [section, sectionTo] = useState("Models");
   const [edit, setEdit] = useState<Entry | undefined>(
     setup ? { kind: "profile", provider: setup } : undefined,
   );
@@ -668,7 +777,7 @@ export default function Manage({
         kind === "delete"
           ? "Deleted."
           : kind === "profile"
-            ? "Saved. Select the model in the chat header."
+            ? "Saved. Choose Use now to start chatting."
             : "Saved.",
       );
     });
@@ -686,7 +795,7 @@ export default function Manage({
         {edit ? (
           <Editor
             entry={edit}
-            downloads={state.downloads}
+            manageLocal={state.manage_local}
             profiles={state.profiles}
             perform={perform}
             clearError={() => setError("")}
@@ -828,30 +937,111 @@ export default function Manage({
             ))}
           </>
         ) : page === "Settings" ? (
-          <>
-            <Guide desktop={!!state.desktop} lite={!!state.lite} />
-            <div className="row between">
-              <h3>Models</h3>
-              <button type="button" className="primary" onClick={() => open({ kind: "profile" })}>
-                <Plus />
-                Add model
-              </button>
+          <div className="settings-layout">
+            <div className="settings-nav">
+              {(
+                [
+                  ["Models", HardDrive],
+                  ["Chat", MessagesSquare],
+                  ["Appearance", Palette],
+                  ["Memory", Brain],
+                  ["How to use", BookOpen],
+                ] as const
+              ).map(([name, Icon]) => (
+                <button
+                  key={name}
+                  type="button"
+                  aria-pressed={section === name}
+                  onClick={() => {
+                    sectionTo(name);
+                    open();
+                  }}
+                >
+                  <Icon />
+                  {name}
+                </button>
+              ))}
             </div>
-            {state.profiles.map((p) => (
-              <Item
-                key={p.id}
-                title={p.name}
-                info={`${providers[p.provider]} / ${p.model}`}
-                edit={() => open({ kind: "profile", data: p })}
-                remove={() => remove("profile", p.id)}
-              />
-            ))}
-            {settings}
-            <section className="item">
-              <h3>Memory</h3>
-              <MemoryPreferences state={state} save={save} />
+            <section className="settings-pane" key={section}>
+              {section === "Models" && (
+                <>
+                  <h3>Models</h3>
+                  <p>Choose where Relay runs your chats. You can switch models at any time.</p>
+                  <div className="model-actions">
+                    <button
+                      type="button"
+                      onClick={() => open({ kind: "profile", provider: "ollama" })}
+                    >
+                      <HardDrive />
+                      <span>
+                        <b>Local model</b>
+                        <small>
+                          {state.manage_local
+                            ? "Find, download or import a GGUF file"
+                            : "Connect to Ollama"}
+                        </small>
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => open({ kind: "profile", provider: "openai" })}
+                    >
+                      <KeyRound />
+                      <span>
+                        <b>API key</b>
+                        <small>OpenAI, Gemini, Anthropic and more</small>
+                      </span>
+                    </button>
+                  </div>
+                  <div className="row between saved-title">
+                    <h4>Saved models</h4>
+                    <button
+                      type="button"
+                      className="link"
+                      onClick={() => open({ kind: "profile" })}
+                    >
+                      <Plus />
+                      Add model
+                    </button>
+                  </div>
+                  {!state.profiles.length && (
+                    <p>No saved models yet. Tools only is available immediately.</p>
+                  )}
+                  {state.profiles.map((p) => (
+                    <Item
+                      key={p.id}
+                      title={p.name}
+                      info={`${providers[p.provider]} / ${p.model}`}
+                      use={() => selectProfile(p)}
+                      edit={() => open({ kind: "profile", data: p })}
+                      remove={() => remove("profile", p.id)}
+                    />
+                  ))}
+                  <button
+                    type="button"
+                    className="help-link"
+                    onClick={() => sectionTo("How to use")}
+                  >
+                    <BookOpen />
+                    How to add a model
+                  </button>
+                </>
+              )}
+              {section === "Chat" && settings}
+              {section === "Appearance" && appearance}
+              {section === "Memory" && (
+                <>
+                  <h3>Memory</h3>
+                  <p>
+                    Control when Relay uses notes from Memory and how long to keep them. Chat
+                    history is separate.
+                  </p>
+                  <MemoryPreferences state={state} save={save} />
+                </>
+              )}
+              {section === "How to use" && <Guide managed={!!state.manage_local} />}
             </section>
-          </>
+          </div>
         ) : (
           <Memory state={state} save={save} open={open} remove={remove} />
         )}
@@ -866,37 +1056,85 @@ export default function Manage({
     </>
   );
 }
-function Guide({ desktop, lite }: { desktop: boolean; lite: boolean }) {
+function Guide({ managed }: { managed: boolean }) {
   return (
-    <details className="guide">
-      <summary className="row">
-        <BookOpen aria-hidden="true" />
-        <strong>How to use Relay</strong>
-        <ChevronDown aria-hidden="true" />
-      </summary>
+    <section className="guide">
+      <h3>How to use Relay</h3>
+      <p>
+        Start with a local model, an API key or built-in tools. Set your preferred startup model
+        under Chat.
+      </p>
       <div>
-        {lite && (
+        <details open>
+          <summary>Add a local model</summary>
+          <ol>
+            <li>
+              Open <b>Settings → Models → Local model</b>.
+            </li>
+            {managed ? (
+              <>
+                <li>
+                  For a new model, choose <b>Download</b>. Copy a name such as <b>llama3.2:3b</b>{" "}
+                  from the{" "}
+                  <a href="https://ollama.com/library" target="_blank" rel="noreferrer">
+                    Ollama library
+                  </a>{" "}
+                  and choose <b>Download model</b>.
+                </li>
+                <li>
+                  To reuse a model, choose <b>Installed → Connect</b>. For a separate Ollama
+                  installation, change Provider to <b>Ollama on this PC</b> and choose{" "}
+                  <b>Connect</b>.
+                </li>
+              </>
+            ) : (
+              <li>
+                Start Ollama on the Relay host, install a chat model there, then choose{" "}
+                <b>Connect</b>.
+              </li>
+            )}
+            <li>
+              Choose a model, then <b>Save model → Use now</b>. Models without tool support can
+              still answer text questions.
+            </li>
+          </ol>
+        </details>
+        <details>
+          <summary>Import a model downloaded in your browser</summary>
+          <ol>
+            <li>
+              Download a single, complete <b>.gguf</b> chat model from a trusted publisher. Check
+              the license, RAM and storage requirements.
+            </li>
+            <li>
+              Open the Relay desktop app and select{" "}
+              <b>Settings → Models → Local model → Import GGUF</b>.
+            </li>
+            <li>
+              Click <b>Choose a GGUF file</b>, open Downloads and select the file. Leave the window
+              open until import finishes.
+            </li>
+            <li>
+              Give it a friendly name, then click <b>Save model → Use now</b>. You can use it
+              offline.
+            </li>
+          </ol>
           <p>
-            Ollama is included. No model is downloaded automatically. For a local download, choose{" "}
-            <b>Add model → Ollama</b>. For hosted chat, select a provider and connect with its API
-            key. Save your model, select it above the chat and use <b>Startup model</b> to remember
-            it.
+            For split files or other formats, import them with a compatible Ollama installation
+            first. Removing a Relay profile leaves the model on disk.
           </p>
-        )}
-        <h3>Try your first message</h3>
-        <p>
-          {desktop
-            ? "Close Settings and choose Qwen3 · Local at the top. It runs on this PC without an API key. Give it a minute or two on first launch."
-            : "Close Settings and choose Tools only at the top. You can use the built-in calculator without an API key."}
-        </p>
-        <p>
-          Start a new chat, type <b>Calculate (128 + 47) * 12</b> and press the send arrow. The
-          answer should be 2100.
-        </p>
+        </details>
+        <details>
+          <summary>Try the built-in tools</summary>
+          <p>
+            Start a new chat, type <b>Calculate (128 + 47) * 12</b> and press the send arrow. The
+            answer should be 2100.
+          </p>
+        </details>
         <details>
           <summary>Connect an API key</summary>
           <p>
-            Choose <b>Add model</b> below. Pick a provider, paste the key in its key field and
+            Choose <b>Models → API key</b>. Pick a provider, paste the key in its key field and
             select <b>Connect</b>. Choose a model and save it. Select it in the chat header to use
             it now, or set <b>Startup model</b> for next time.
           </p>
@@ -939,8 +1177,8 @@ function Guide({ desktop, lite }: { desktop: boolean; lite: boolean }) {
           </p>
           <p>
             Open <b>Memory</b> to add or remove notes. Enable recall and save a retention period
-            below. Deleting a chat leaves saved notes intact. Start a new chat for a separate
-            conversation.
+            under Settings / Memory. Deleting a chat leaves saved notes intact. Start a new chat for
+            a separate conversation.
           </p>
         </details>
         <details>
@@ -964,7 +1202,7 @@ function Guide({ desktop, lite }: { desktop: boolean; lite: boolean }) {
           </p>
         </details>
       </div>
-    </details>
+    </section>
   );
 }
 
