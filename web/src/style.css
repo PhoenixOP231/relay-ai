@@ -540,6 +540,16 @@ header .theme {
 .welcome h1 {
   margin: 16px 0 27px;
 }
+.setup-choices {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+}
+.setup-choices + small {
+  display: block;
+  margin: 14px 0 22px;
+}
 .composer {
   border: 1px solid var(--stroke);
   border-radius: 22px;

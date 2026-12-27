@@ -69,6 +69,27 @@ class WorkspaceTests(TransactionTestCase):
                 self.assertFalse(desktop.is_staff)
                 self.assertEqual(Connection.objects.filter(owner=desktop, kind="server").count(), 1)
 
+    def test_lite_uses_explicit_profiles_without_bundled_qwen(self):
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            self.settings(DESKTOP_DIR=Path("."), LITE=True, LOCAL=Path(tmp)),
+        ):
+            state = self.client.get("/api/state").json()
+            self.assertTrue(state["lite"])
+            self.assertFalse(state["desktop"])
+            for share, status in [("no", 403), ("yes", 409)]:
+                response = self.client.post(
+                    "/api/run", {"text": "hello", "profile": "desktop", "share": share}
+                )
+                self.assertEqual(response.status_code, status)
+            self.assertEqual(self.post("pull", model="qwen3:1.7b").status_code, 403)
+            self.user.username = "desktop:test"
+            self.user.save()
+            self.assertEqual(self.post("pull", model="https://example.com/foo").status_code, 400)
+            self.assertEqual(self.post("pull", model="qwen3:1.7b", key="dummy").status_code, 400)
+            self.assertTrue(self.post("pull", model="qwen3:1.7b").streaming)
+        self.assertEqual(self.post("pull", model="qwen3:1.7b").status_code, 403)
+
     def test_desktop_profile_cannot_select_a_hosted_model(self):
         self.assertEqual(
             self.client.post("/api/run", {"text": "test", "profile": "desktop"}).status_code, 403

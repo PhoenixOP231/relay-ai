@@ -9,7 +9,15 @@ import httpx2 as httpx
 from django.apps import apps
 from django.test import Client, TestCase
 
-from .providers import CatalogError, ProviderError, list_models, rank, stream, validate_profile
+from .providers import (
+    CatalogError,
+    ProviderError,
+    list_models,
+    pull_local,
+    rank,
+    stream,
+    validate_profile,
+)
 
 PROFILE = {
     "provider": "openai",
@@ -52,6 +60,21 @@ class ProviderTests(unittest.IsolatedAsyncioTestCase):
     async def collect(self, *responses, profile=PROFILE, messages=MESSAGES):
         with self.transport(*responses):
             return [item async for item in stream(profile, messages, TOOLS, 200)]
+
+    async def test_private_ollama_download_and_error_redaction(self):
+        progress = '{"total": 20, "completed": 5}\n{"status": "success"}\n'
+        with self.transport(httpx.Response(200, text=progress)):
+            events = [json.loads(line) async for line in pull_local("qwen3:1.7b")]
+            self.assertIn("25%", events[0]["status"])
+            self.assertEqual(events[-1]["status"], "ready")
+            request = self.sent[0]
+            self.assertEqual(str(request.url), "http://127.0.0.1:11435/api/pull")
+            self.assertEqual(json.loads(request.content), {"model": "qwen3:1.7b", "stream": True})
+            self.assertNotIn("authorization", request.headers)
+        with self.transport(httpx.Response(200, json={"error": "private upstream detail"})):
+            errors = [line async for line in pull_local("qwen3:1.7b")]
+            self.assertIn("error", json.loads(errors[-1]))
+            self.assertNotIn("private upstream detail", "".join(errors))
 
     async def test_catalog_credentials_and_filters(self):
         for provider, model, host, credential in [

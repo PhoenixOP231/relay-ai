@@ -23,17 +23,24 @@ Run Qwen3 offline, connect a hosted model or call a tool directly.</p>
 | What persists | Chat history and explicit memory notes have separate controls. Export answers as Markdown. Provider keys are encrypted with a separate vault key. |
 | When work stops | Cancel a run, set usage limits and inspect timings. The connector never automatically replays an interrupted external action. |
 
-| Start a conversation | Inspect a connected server |
+| Choose a connection | Inspect a connected server |
 | :---: | :---: |
-| [![Light workspace with Qwen3 selected](docs/media/workspace.png)](docs/media/workspace.png) | [![Dark workspace showing the built-in MCP server](docs/media/tools.png)](docs/media/tools.png) |
+| [![Connect an API key or download a model](docs/media/start.png)](docs/media/start.png) | [![Dark workspace showing the built-in MCP server](docs/media/tools.png)](docs/media/tools.png) |
 
 ## Quick start
 
 ### Windows desktop
 
-The **Windows x64 CPU preview** is distributed separately through GitHub Releases. Download the installer and its matching checksum when available. [Windows setup and build instructions](docs/windows.md) cover verification, upgrades and removal.
+Get the **Windows x64 Standard preview** from the repository’s Releases page. [Windows setup](docs/windows.md) covers checksums, upgrades and removal. Both packages include the desktop app, web interface, Python, SQLite, Ollama and offline WebView2 setup. They run on CPU.
 
-Open Relay and ask **“Use the calculator to multiply 18 by 24.”** The offline package includes Python, Ollama, Qwen3 1.7B and WebView2. No API key or dedicated GPU is required. Open **Settings → How to use** for the built-in guide.
+| Package | Download | Best for |
+| --- | ---: | --- |
+| Standard | 379 MB | Connect an API key, download a local model on demand, or start with built-in tools |
+| Offline CPU | 1.74 GB | Start with Qwen3 1.7B already installed on a disconnected PC |
+
+On first launch, choose **Use an API key** or **Use a local model**. The [model picker](docs/media/download.png) shows the approximate download size before you start. Save the model and select it at the top of the chat. For the [offline workspace](docs/media/workspace.png), Qwen3 is ready on first launch.
+
+Try **“Use the calculator to multiply 18 by 24.”** Open **Settings → How to use Relay** for the built-in guide.
 
 ### Run from source
 

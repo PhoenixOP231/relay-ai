@@ -134,6 +134,57 @@ async def _metadata(client: httpx.AsyncClient, url: str, model: str = "") -> dic
         return result
 
 
+LOCAL_DOWNLOADS = {
+    "qwen3:1.7b": "Qwen3 1.7B · 1.4 GB",
+    "qwen3:0.6b": "Qwen3 0.6B · 523 MB",
+    "qwen3:4b": "Qwen3 4B · 2.5 GB",
+    "qwen3:8b": "Qwen3 8B · 5.2 GB",
+    "llama3.2:3b": "Llama 3.2 3B · 2 GB",
+}
+
+
+async def pull_local(model: str) -> AsyncIterator[str]:
+    """Only named library models on Relay's private desktop daemon. Never forward upstream text."""
+    if model not in LOCAL_DOWNLOADS:
+        raise ValueError("Unsupported model")
+    try:
+        async with (
+            asyncio.timeout(3600),
+            httpx.AsyncClient(trust_env=False, timeout=120, follow_redirects=False) as client,
+            client.stream(
+                "POST", "http://127.0.0.1:11435/api/pull", json={"model": model, "stream": True}
+            ) as response,
+        ):
+            response.raise_for_status()
+            previous = ""
+            async for line in response.aiter_lines():
+                if not line:
+                    continue
+                event = json.loads(line)
+                if not isinstance(event, dict) or "error" in event:
+                    break
+                if event.get("status") == "success":
+                    yield '{"status":"ready"}\n'
+                    return
+                total, done = event.get("total"), event.get("completed", 0)
+                status = "Preparing model…"
+                if isinstance(total, int) and isinstance(done, int) and total > 0:
+                    status = f"Downloading layer · {min(100, max(0, done * 100 // total))}%"
+                elif event.get("status") == "verifying sha256 digest":
+                    status = "Checking download…"
+                if status != previous:
+                    yield json.dumps({"status": status}) + "\n"
+                    previous = status
+    except (TimeoutError, httpx.HTTPError, ValueError):
+        pass
+    yield (
+        json.dumps(
+            {"error": "Download interrupted. Check your connection and free disk space, then retry."}
+        )
+        + "\n"
+    )
+
+
 async def list_models(provider: str, key: str = "") -> dict:
     """Read catalog metadata only. Caller-supplied hosts and redirects are never accepted."""
     if not isinstance(provider, str) or provider not in _PREFERRED or not isinstance(key, str):

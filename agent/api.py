@@ -108,6 +108,15 @@ def desktop_login(request):
     return JsonResponse({"ok": True})
 
 
+def desktop_model():
+    if not settings.DESKTOP_DIR:
+        return False
+    return (
+        not settings.LITE
+        or (settings.LOCAL / "models/manifests/registry.ollama.ai/library/qwen3/1.7b").is_file()
+    )
+
+
 def state(request):
     user = request.user
     result = {"csrf": get_token(request), "registration": settings.REGISTRATION, "user": None}
@@ -117,7 +126,11 @@ def state(request):
         profiles = [unpack(r) for r in rows if r.kind == "profile"]
         result.update(
             user="Desktop" if user.username.startswith("desktop:") else user.username,
-            desktop=bool(settings.DESKTOP_DIR),
+            desktop=desktop_model(),
+            lite=settings.LITE,
+            downloads=providers.LOCAL_DOWNLOADS
+            if settings.LITE and user.username.startswith("desktop:")
+            else {},
             preferences={"memory": prefs.memory, "retention": prefs.retention},
             memories=list(
                 Memory.objects.filter(owner=user, expires__gt=timezone.now()).values(
@@ -201,7 +214,7 @@ def begin(request):
     if not 1 <= len(text) <= 16000:
         return error("Enter 1 to 16,000 characters.")
     profile = data.get("profile", "local")
-    desktop = profile == "desktop" and settings.DESKTOP_DIR is not None
+    desktop = profile == "desktop" and desktop_model()
     if not desktop and profile != "local" and data.get("share") != "yes":
         return error("Confirm sharing with the selected model.", 403)
     effort = data.get("effort", "default")
@@ -354,6 +367,16 @@ def api(request, action, pk=None):
             data = json.loads(request.body)
             if not isinstance(data, dict):
                 return error("Expected a JSON object.")
+            if action == "pull":
+                if not settings.LITE or not user.username.startswith("desktop:"):
+                    return error("Use the installed Desktop workspace to download models.", 403)
+                if set(data) != {"model"} or data["model"] not in providers.LOCAL_DOWNLOADS:
+                    return error("Choose a supported local model.")
+                if not limit(identity, "pull", 4):
+                    return error("Too many download attempts. Retry in a minute.", 429)
+                return StreamingHttpResponse(
+                    providers.pull_local(data["model"]), content_type="application/x-ndjson"
+                )
             if action == "models":
                 if not limit(identity, "models", 8):
                     return error("Model lookup limit reached. Retry in a minute.", 429)

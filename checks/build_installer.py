@@ -45,7 +45,7 @@ def download(name, url, digest):
 
 
 def prerequisites():
-    CACHE.mkdir(exist_ok=True)
+    CACHE.mkdir(parents=True, exist_ok=True)
     installer = download(
         "inno.exe",
         "https://github.com/jrsoftware/issrc/releases/download/is-7_1_1/innosetup-7.1.1-x64.exe",
@@ -128,7 +128,7 @@ def python_runtime(stage):
     )
 
 
-def stage_files(stage, *, cpu_only=False):
+def stage_files(stage, *, cpu_only=False, lite=False):
     # Never copy .local, the working venv, browser state, or a developer database.
     for pattern in (
         "LICENSE",
@@ -147,11 +147,13 @@ def stage_files(stage, *, cpu_only=False):
     private = stage / ".local"
     build(private / "desktop")
     python_runtime(stage)
+    # Overwrite the edition on upgrades without deleting existing models or user data.
+    (stage / "relay/edition.txt").write_text("lite" if lite else "full", encoding="ascii")
     ollama = LOCAL / "ollama"
     verify(ollama / "ollama.exe", "7d8d05b2dad1811fe0b4a7a5b9372e78f8775e74233d99c635ebd0586bba625e")
     libraries = ollama / "lib/ollama"
     # CPU backends live at the root. GPU-specific redistributables occupy subdirectories.
-    files = libraries.glob("*") if cpu_only else libraries.rglob("*")
+    files = libraries.glob("*") if cpu_only or lite else libraries.rglob("*")
     for file in [ollama / "ollama.exe", *files]:
         if file.is_file() and (file.suffix in {".dll", ".exe"} or file.name.endswith("_LICENSE")):
             target = private / file.relative_to(LOCAL)
@@ -163,6 +165,8 @@ def stage_files(stage, *, cpu_only=False):
         "5934ed2ce0d15154bcdb9c85203210abac0da4314af34081e36df4599f90b226",
     )
     shutil.copyfile(license_file, private / "ollama/LICENSE.txt")
+    if lite:
+        return
     manifest = LOCAL / "models" / MODEL
     verify(manifest, "0f45bae8cd2fec097cf09b400b078cf42388a1f5702f4058d2d6d641a09db46d")
     spec = json.loads(manifest.read_bytes())
@@ -179,10 +183,19 @@ def stage_files(stage, *, cpu_only=False):
             shutil.copyfile(file, private / "models/Qwen3-LICENSE.txt")
 
 
-def compile_setup(compiler, stage, *, cpu_only=False):
-    name = "Relay-Setup-x64-cpu" if cpu_only else "Relay-Setup-x64"
+def compile_setup(compiler, stage, *, cpu_only=False, lite=False):
+    suffix = "-standard" if lite else "-cpu" if cpu_only else ""
+    name = f"Relay-Setup-x64{suffix}"
     subprocess.run(
-        [compiler, "/Q", f"/O{CACHE}", f"/F{name}", f"/DStage={stage}", ROOT / "desktop/Relay.iss"],
+        [
+            compiler,
+            "/Q",
+            f"/O{CACHE}",
+            f"/F{name}",
+            f"/DStage={stage}",
+            *(["/DLite"] if lite else []),
+            ROOT / "desktop/Relay.iss",
+        ],
         check=True,
     )
     built = CACHE / f"{name}.exe"
@@ -197,13 +210,17 @@ def compile_setup(compiler, stage, *, cpu_only=False):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--cpu-only", action="store_true", help="Omit CUDA and Vulkan libraries")
+    variants = parser.add_mutually_exclusive_group()
+    variants.add_argument("--cpu-only", action="store_true", help="Omit CUDA and Vulkan libraries")
+    variants.add_argument(
+        "--no-model", dest="lite", action="store_true", help="Bundle CPU Ollama without model weights"
+    )
     args = parser.parse_args()
     os.chdir(ROOT)
     compiler = prerequisites()
     with tempfile.TemporaryDirectory(dir=CACHE, prefix="payload-") as temp:
-        stage_files(Path(temp), cpu_only=args.cpu_only)
-        compile_setup(compiler, temp, cpu_only=args.cpu_only)
+        stage_files(Path(temp), cpu_only=args.cpu_only, lite=args.lite)
+        compile_setup(compiler, temp, cpu_only=args.cpu_only, lite=args.lite)
 
 
 if __name__ == "__main__":

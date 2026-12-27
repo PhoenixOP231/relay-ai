@@ -16,6 +16,8 @@ LOCAL = ROOT / ".local"
 PG = LOCAL / "pgsql" / "bin"
 OLLAMA = LOCAL / "ollama" / "ollama.exe"
 PACKAGED = (ROOT / ".venv/Scripts/python313._pth").is_file()
+EDITION = ROOT / "relay/edition.txt"
+LITE = PACKAGED and EDITION.is_file() and EDITION.read_text(encoding="ascii") == "lite"
 OLLAMA_HOST = "127.0.0.1:11435" if PACKAGED else "127.0.0.1:11434"
 
 
@@ -75,6 +77,8 @@ def start_services(*, postgres=True):
                 time.sleep(1)
         else:
             raise RuntimeError("Ollama did not start. See .local/ollama.log")
+        if LITE:
+            return
         model = {"model": "qwen3:1.7b"}
         info = client.post("/api/show", json=model)
         if info.status_code == 404:
@@ -136,7 +140,12 @@ def prepare(*, sqlite: bool) -> str:
             msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
         except OSError as exc:
             raise RuntimeError("Relay is already starting.") from exc
-        start_services(postgres=not sqlite)
+        try:
+            start_services(postgres=not sqlite)
+        except (OSError, RuntimeError, httpx.HTTPError):
+            if not LITE:
+                raise
+            # Hosted chat and built-in tools can work even if Ollama fails to start.
         if not ready(client):
             env = (
                 {**os.environ, "PGHOST": "", "RELAY_OLLAMA_URL": f"http://{OLLAMA_HOST}/v1"}
@@ -145,6 +154,7 @@ def prepare(*, sqlite: bool) -> str:
             )
             env.update(
                 RELAY_DESKTOP_DIR=str(folder),
+                RELAY_LITE="1" if LITE else "0",
                 RELAY_ENV="development",
                 ALLOWED_HOSTS="127.0.0.1,localhost",
                 TRUST_TLS_PROXY="0",

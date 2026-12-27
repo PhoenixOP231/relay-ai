@@ -25,7 +25,7 @@ internal sealed class Relay : Form
     readonly Label loading = new Label {
         Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter,
         Font = new Font("Segoe UI", 13), BackColor = Color.White,
-        Text = "Starting Relay and connecting to local Qwen3…"
+        Text = "Starting Relay…"
     };
 
     [STAThread]

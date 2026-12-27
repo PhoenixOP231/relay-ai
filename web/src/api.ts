@@ -35,6 +35,8 @@ export interface State {
 export interface Workspace extends State {
   user: string;
   desktop?: boolean;
+  lite?: boolean;
+  downloads?: Record<string, string>;
   chats: { id: number; title: string; updated: string }[];
   servers: Server[];
   profiles: Profile[];
@@ -118,8 +120,14 @@ export async function openWorkspace() {
   await api("desktop", { ticket });
   return fetchState();
 }
-export async function* run(body: FormData, signal: AbortSignal): AsyncGenerator<RunEvent> {
-  const stream = (await request("run", body, signal)).body;
+export function run(body: FormData, signal: AbortSignal) {
+  return readStream<RunEvent>("run", body, signal);
+}
+export function pullModel(model: string, signal: AbortSignal) {
+  return readStream<{ status: string; error?: string }>("pull", { model }, signal);
+}
+async function* readStream<T>(path: string, body: object, signal: AbortSignal): AsyncGenerator<T> {
+  const stream = (await request(path, body, signal)).body;
   if (!stream) throw Error("Missing response stream.");
   const reader = stream.pipeThrough(new TextDecoderStream()).getReader();
   let pending = "";

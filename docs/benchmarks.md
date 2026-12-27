@@ -18,15 +18,16 @@ Run `uv run python checks/bench.py` after installing the locked dependencies. Fo
 | --- | ---: | ---: | --- |
 | Recorded local demo, Qwen3 1.7B | 6.60 s | 7.00 s | 18 × 24 → 432 seats |
 | Isolated CPU preview payload, Qwen3 1.7B | 17.33 s | 18.17 s | 1,487 × 93 → 138,291 |
+| Standard after an in-app Qwen3 1.7B download, CPU | 20.41 s | 21.64 s | 1,487 × 93 → 138,291 |
 
-Both runs recorded a successful Workspace calculator call. The second used the bundled runtime and Ollama reported zero VRAM in use. The recording shortens the wait for readability. These samples do not estimate hosted API performance.
+All three runs recorded a successful Workspace calculator call. The second used the bundled runtime and Ollama reported zero VRAM in use. The third began with an empty model directory. An explicit download through the UI installed the model before measurement. The recording shortens the wait for readability. These samples do not estimate hosted API performance.
 
 ## What was checked?
 
-- The Django suite passed with the optional live-provider check skipped. The integration suite covers run ownership, approvals, cancellation, model routing and tool execution.
+- The Django suite ran 45 tests. 44 passed and the optional live-provider check was skipped. The integration suite covers run ownership, approvals, cancellation, model routing, download restrictions and tool execution.
 - Chromium at 1280 px and Firefox at 390 px passed the workspace scenario, including controlled provider failures. The fixture simulates HTTP errors without a paid key.
 - Ruff, mypy, frontend lint and the production web build passed.
-- Previous full installer builds passed offline installation checks on Windows 10 and 11. The smaller CPU preview was tested from its staged payload. A fresh VM installation of that exact executable is still pending.
+- Previous full installer builds passed offline installation checks on Windows 10 and 11. Standard and Offline CPU were tested from their staged payloads. Fresh VM installations of these exact executables are still pending.
 
 ## Run the checks
 

@@ -10,6 +10,7 @@ import {
   Copy,
   Download,
   FileText,
+  KeyRound,
   Layers,
   ListFilter,
   LoaderCircle,
@@ -205,6 +206,7 @@ export default function Chat({
   setDark: (value: boolean) => void;
 }) {
   const [page, setPage] = useState<Page>();
+  const [setup, setSetup] = useState<"openai" | "ollama">();
   const [search, setSearch] = useState("");
   const [collapsed, collapse] = useState(false);
   const [mobile, showMobile] = useState(false);
@@ -255,7 +257,8 @@ export default function Chat({
   const history = state.chats.filter((c) =>
     c.title.toLowerCase().includes(search.trim().toLowerCase()),
   );
-  const open = (p: Page) => {
+  const open = (p: Page, provider?: "openai" | "ollama") => {
+    setSetup(provider);
     setPage(p);
     showMobile(false);
     setSearch("");
@@ -636,7 +639,30 @@ export default function Chat({
             {!messages.length && (
               <div className="welcome">
                 <Landscape />
-                <h1>What can I help with?</h1>
+                {state.lite && !state.desktop && !state.profiles.length ? (
+                  <>
+                    <h1>How would you like to connect?</h1>
+                    <div className="setup-choices">
+                      <button
+                        type="button"
+                        className="primary"
+                        onClick={() => open("Settings", "openai")}
+                      >
+                        <KeyRound /> Use an API key
+                      </button>
+                      <button
+                        type="button"
+                        className="outline"
+                        onClick={() => open("Settings", "ollama")}
+                      >
+                        <Download /> Use a local model
+                      </button>
+                    </div>
+                    <small>Or use the built-in tools below without a model.</small>
+                  </>
+                ) : (
+                  <h1>What can I help with?</h1>
+                )}
               </div>
             )}
             {error && (
@@ -864,6 +890,7 @@ export default function Chat({
             <Suspense fallback={<p>Loading…</p>}>
               <Manage
                 page={page}
+                setup={setup}
                 state={state}
                 refresh={refresh}
                 settings={

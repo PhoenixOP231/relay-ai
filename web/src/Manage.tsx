@@ -10,13 +10,14 @@ import {
   Trash2,
   Upload,
 } from "lucide-react";
-import { type FormEvent, type ReactNode, useState } from "react";
+import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import {
   api,
   download,
   efforts,
   errorText,
   type Profile,
+  pullModel,
   type Server,
   type Workspace,
 } from "./api";
@@ -47,7 +48,7 @@ function profileName(provider: Profile["provider"], model: string, profiles: Pro
 }
 type Entry =
   | { kind: "server"; data?: Partial<Server> }
-  | { kind: "profile"; data?: Profile }
+  | { kind: "profile"; data?: Profile; provider?: Profile["provider"] }
   | { kind: "memory"; data?: Workspace["memories"][number] };
 function portable({ name, transport, target, timeout, retries, blocked }: Server) {
   return { name, transport, target, timeout, retries, blocked, enabled: false };
@@ -90,8 +91,84 @@ function num(
     </label>
   );
 }
+function ModelDownload({
+  choices,
+  ready,
+}: {
+  choices: Record<string, string>;
+  ready: (id: string) => void;
+}) {
+  const [id, choose] = useState(Object.keys(choices)[0]);
+  const [status, report] = useState("");
+  const [error, fail] = useState("");
+  const active = useRef<AbortController | null>(null);
+  useEffect(() => () => active.current?.abort(), []);
+  async function start() {
+    if (active.current) return;
+    const controller = new AbortController();
+    active.current = controller;
+    fail("");
+    report("Starting download…");
+    try {
+      for await (const event of pullModel(id, controller.signal)) {
+        if (event.error) throw Error(event.error);
+        if (event.status === "ready") {
+          ready(id);
+          return;
+        }
+        report(event.status);
+      }
+      throw Error("Download stopped. Try again.");
+    } catch (e) {
+      if (!controller.signal.aborted) fail(errorText(e));
+    } finally {
+      active.current = null;
+      report("");
+    }
+  }
+  return (
+    <section className="item editor">
+      <h3>Download a local model</h3>
+      <small>
+        Ollama is included. Choose a model to download once and use offline. Sizes are approximate.
+      </small>
+      <label>
+        Model to download
+        <select disabled={!!status} value={id} onChange={(e) => choose(e.target.value)}>
+          {Object.entries(choices).map(([value, label]) => (
+            <option key={value} value={value}>
+              {label}
+            </option>
+          ))}
+        </select>
+      </label>
+      <small>
+        Downloads from{" "}
+        <a href={`https://ollama.com/library/${id}`} target="_blank" rel="noreferrer">
+          Ollama’s library
+        </a>{" "}
+        under the model’s license. Keep this panel open during the download.
+      </small>
+      {status ? (
+        <div className="row between">
+          <small role="status">{status}</small>
+          <button type="button" className="outline" onClick={() => active.current?.abort()}>
+            Cancel
+          </button>
+        </div>
+      ) : (
+        <button type="button" className="outline" onClick={() => void start()}>
+          <Download /> Download model
+        </button>
+      )}
+      {error && <div role="alert">{error}</div>}
+    </section>
+  );
+}
+
 function Editor({
   entry,
+  downloads,
   profiles,
   perform,
   clearError,
@@ -99,6 +176,7 @@ function Editor({
   back,
 }: {
   entry: Entry;
+  downloads?: Record<string, string>;
   profiles: Profile[];
   perform: (action: () => Promise<void>) => Promise<void>;
   clearError: () => void;
@@ -109,7 +187,7 @@ function Editor({
     entry.kind === "server" ? entry.data?.transport || "http" : "http",
   );
   const [provider, setProvider] = useState(
-    entry.kind === "profile" ? entry.data?.provider || "openai" : "openai",
+    entry.kind === "profile" ? entry.data?.provider || entry.provider || "openai" : "openai",
   );
   const [effort, setEffort] = useState(
     entry.kind === "profile" ? entry.data?.effort || "default" : "default",
@@ -138,7 +216,7 @@ function Editor({
         if (!result.models.length) {
           throw Error(
             provider === "ollama"
-              ? "No local models found. Install a model in Ollama and reconnect."
+              ? "No local models found. Download a model first."
               : "No models found. Check your provider access or enter a model manually.",
           );
         }
@@ -315,6 +393,16 @@ function Editor({
               ))}
             </select>
           </label>
+          {provider === "ollama" && downloads && Object.keys(downloads).length > 0 && connect && (
+            <ModelDownload
+              choices={downloads}
+              ready={(id) => {
+                clearError();
+                setCatalog({ models: [id], recommended: id });
+                setModel(id);
+              }}
+            />
+          )}
           {provider !== "ollama" && (
             <label>
               API key
@@ -336,7 +424,7 @@ function Editor({
           {connect ? (
             <small>
               {provider === "ollama"
-                ? "Connect to list models installed on the configured Ollama host."
+                ? "Choose Connect to list models already installed in Ollama."
                 : `Connect sends this key to ${providers[provider]} to list available models. Relay stores it only after you save.`}
             </small>
           ) : (
@@ -532,18 +620,22 @@ function Item({
 }
 export default function Manage({
   page,
+  setup,
   state,
   refresh,
   compose,
   settings,
 }: {
   page: string;
+  setup?: "openai" | "ollama";
   state: Workspace;
   refresh: () => Promise<void>;
   compose: (command: string) => void;
   settings: ReactNode;
 }) {
-  const [edit, setEdit] = useState<Entry>();
+  const [edit, setEdit] = useState<Entry | undefined>(
+    setup ? { kind: "profile", provider: setup } : undefined,
+  );
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [info, setInfo] = useState("");
@@ -594,6 +686,7 @@ export default function Manage({
         {edit ? (
           <Editor
             entry={edit}
+            downloads={state.downloads}
             profiles={state.profiles}
             perform={perform}
             clearError={() => setError("")}
@@ -736,7 +829,7 @@ export default function Manage({
           </>
         ) : page === "Settings" ? (
           <>
-            <Guide desktop={!!state.desktop} />
+            <Guide desktop={!!state.desktop} lite={!!state.lite} />
             <div className="row between">
               <h3>Models</h3>
               <button type="button" className="primary" onClick={() => open({ kind: "profile" })}>
@@ -773,7 +866,7 @@ export default function Manage({
     </>
   );
 }
-function Guide({ desktop }: { desktop: boolean }) {
+function Guide({ desktop, lite }: { desktop: boolean; lite: boolean }) {
   return (
     <details className="guide">
       <summary className="row">
@@ -782,6 +875,14 @@ function Guide({ desktop }: { desktop: boolean }) {
         <ChevronDown aria-hidden="true" />
       </summary>
       <div>
+        {lite && (
+          <p>
+            Ollama is included. No model is downloaded automatically. For a local download, choose{" "}
+            <b>Add model → Ollama</b>. For hosted chat, select a provider and connect with its API
+            key. Save your model, select it above the chat and use <b>Startup model</b> to remember
+            it.
+          </p>
+        )}
         <h3>Try your first message</h3>
         <p>
           {desktop

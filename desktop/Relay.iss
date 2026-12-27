@@ -24,7 +24,9 @@ RestartApplications=no
 [Files]
 Source: "..\.local\offline\webview.exe"; Flags: dontcopy nocompression
 Source: "{#Stage}\*"; Excludes: "\.local\models\blobs\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
+#ifndef Lite
 Source: "{#Stage}\.local\models\blobs\*"; DestDir: "{app}\.local\models\blobs"; Flags: ignoreversion nocompression
+#endif
 
 [Icons]
 Name: "{userdesktop}\Relay"; Filename: "{app}\.local\desktop\Relay.exe"; WorkingDir: "{app}"; Check: CreateLinks
@@ -55,5 +57,5 @@ begin
   ExtractTemporaryFile('webview.exe');
   if not Exec(ExpandConstant('{tmp}\webview.exe'), '/silent /install', '', SW_HIDE,
               ewWaitUntilTerminated, Code) or not (HasRuntime(HKLM32) or HasRuntime(HKCU)) then
-    Result := 'Microsoft WebView2 installation failed. Windows returned ' + IntToStr(Code) + '.';
+    Result := 'Microsoft WebView2 installation failed. Check your internet connection or install WebView2 and retry. Windows returned ' + IntToStr(Code) + '.';
 end;
