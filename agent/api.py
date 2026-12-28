@@ -33,6 +33,7 @@ from .security import (
     limit,
     logger,
     save_config,
+    saved_key,
     unpack,
 )
 
@@ -374,12 +375,14 @@ def api(request, action, pk=None):
             if action == "models":
                 if not limit(identity, "models", 8):
                     return error("Model lookup limit reached. Retry in a minute.", 429)
-                if data.keys() - {"provider", "key"}:
-                    return error("Supply only a provider and optional key.")
+                if set(data) == {"key_source"}:
+                    provider, key = saved_key(user, data["key_source"])
+                elif not data.keys() - {"provider", "key"}:
+                    provider, key = data["provider"], data.get("key", "")
+                else:
+                    return error("Choose one saved connection or supply a provider and key.")
                 try:
-                    return JsonResponse(
-                        async_to_sync(providers.list_models)(data["provider"], data.get("key", ""))
-                    )
+                    return JsonResponse(async_to_sync(providers.list_models)(provider, key))
                 except providers.CatalogError as exc:
                     return error(str(exc), exc.status)
                 except ValueError:

@@ -18,10 +18,14 @@ import {
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import {
   api,
+  browseModels,
   download,
   efforts,
   errorText,
   importGGUF,
+  keySource,
+  type ModelList,
+  type ModelSetup,
   type Profile,
   pullModel,
   type Server,
@@ -43,7 +47,6 @@ type Discovery = {
   resources: unknown[];
   prompts: unknown[];
 };
-type ModelList = { models: string[]; recommended: string; tools?: Record<string, boolean> };
 function profileName(provider: Profile["provider"], model: string, profiles: Profile[]) {
   const base = `${providers[provider]} ${model.replace(/[^\w .@()+-]/g, " ")}`
     .trim()
@@ -55,7 +58,13 @@ function profileName(provider: Profile["provider"], model: string, profiles: Pro
 }
 type Entry =
   | { kind: "server"; data?: Partial<Server> }
-  | { kind: "profile"; data?: Profile; provider?: Profile["provider"] }
+  | {
+      kind: "profile";
+      data?: Profile;
+      provider?: Profile["provider"];
+      source?: Profile;
+      catalog?: ModelList;
+    }
   | { kind: "memory"; data?: Workspace["memories"][number] };
 function portable({ name, transport, target, timeout, retries, blocked }: Server) {
   return { name, transport, target, timeout, retries, blocked, enabled: false };
@@ -257,7 +266,9 @@ function Editor({
     entry.kind === "profile" ? entry.data?.effort || "default" : "default",
   );
   const id = entry.data?.id;
-  const [catalog, setCatalog] = useState<ModelList>();
+  const savedKey = entry.kind === "profile" ? entry.source : undefined;
+  const initial = entry.kind === "profile" ? entry.catalog : undefined;
+  const [catalog, setCatalog] = useState<ModelList | undefined>(initial);
   const [manual, setManual] = useState(false);
   const [model, setModel] = useState(entry.kind === "profile" ? entry.data?.model || "" : "");
   const [name, setName] = useState(entry.kind === "profile" ? entry.data?.name : undefined);
@@ -280,7 +291,10 @@ function Editor({
     const key = String(d.key || "").trim() || undefined;
     if (connect) {
       void perform(async () => {
-        const result = await api<ModelList>("models", { provider, key });
+        const result = await api<ModelList>(
+          "models",
+          savedKey ? { key_source: keySource(savedKey) } : { provider, key },
+        );
         if (!result.models.length) {
           throw Error(
             provider === "ollama"
@@ -320,6 +334,7 @@ function Editor({
         provider,
         model,
         key,
+        key_source: savedKey ? keySource(savedKey) : undefined,
         effort,
         temperature: d.temperature ? Number(d.temperature) : null,
         context: Number(d.context),
@@ -446,7 +461,7 @@ function Editor({
             Provider
             <select
               name="provider"
-              disabled={!!entry.data?.has_key}
+              disabled={!!entry.data?.has_key || !!savedKey}
               value={provider}
               onChange={(e) => {
                 setSource("Installed");
@@ -494,7 +509,13 @@ function Editor({
               )}
             </>
           )}
-          {!isLocal && (
+          {savedKey && (
+            <small>
+              Using the saved key from <b>{savedKey.name}</b>. Saving adds a separate profile. Check
+              pricing and limits for the new model.
+            </small>
+          )}
+          {!isLocal && !savedKey && (
             <label>
               API key
               <input
@@ -516,23 +537,31 @@ function Editor({
             <small>
               {isLocal
                 ? "Choose Connect to list models already installed in Ollama."
-                : `Connect sends this key to ${providers[provider]} to list available models. Relay stores it only after you save.`}
+                : savedKey
+                  ? "Connect to refresh the available models for this key."
+                  : `Connect sends this key to ${providers[provider]} to list available models. Relay stores it only after you save.`}
             </small>
           ) : (
             <>
               <label htmlFor="model-id">
-                Model ID
+                {catalog ? `Available models (${catalog.models.length})` : "Model ID"}
                 {catalog ? (
                   <select
                     id="model-id"
                     name="model"
+                    required
                     value={model}
                     onChange={(e) => setModel(e.target.value)}
                   >
+                    {savedKey && (
+                      <option disabled value="">
+                        Choose a model…
+                      </option>
+                    )}
                     {catalog.models.map((id) => (
                       <option key={id} value={id}>
                         {id}
-                        {id === catalog.recommended ? " (recommended)" : ""}
+                        {id === savedKey?.model ? " (current)" : ""}
                       </option>
                     ))}
                   </select>
@@ -554,7 +583,7 @@ function Editor({
                   name="name"
                   required={!!id}
                   maxLength={60}
-                  value={name ?? profileName(provider, model, profiles)}
+                  value={name ?? (model ? profileName(provider, model, profiles) : "")}
                   onChange={(e) => setName(e.target.value)}
                 />
               </label>
@@ -733,7 +762,7 @@ export default function Manage({
   selectProfile,
 }: {
   page: string;
-  setup?: "openai" | "ollama";
+  setup?: ModelSetup;
   state: Workspace;
   refresh: () => Promise<void>;
   compose: (command: string) => void;
@@ -743,7 +772,11 @@ export default function Manage({
 }) {
   const [section, sectionTo] = useState("Models");
   const [edit, setEdit] = useState<Entry | undefined>(
-    setup ? { kind: "profile", provider: setup } : undefined,
+    typeof setup === "object"
+      ? { kind: "profile", provider: setup.source.provider, ...setup }
+      : setup
+        ? { kind: "profile", provider: setup }
+        : undefined,
   );
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -785,6 +818,11 @@ export default function Manage({
   function remove(kind: string, id: number) {
     if (confirm(`Permanently delete this ${kind === "profile" ? "model" : kind}?`))
       save("delete", { kind, id });
+  }
+  function browse(source: Profile) {
+    void perform(async () => {
+      open({ kind: "profile", provider: source.provider, ...(await browseModels(source)) });
+    });
   }
   function changeServer(s: Server, enabled: boolean, blocked = s.blocked) {
     save("server", { ...portable(s), id: s.id, enabled, blocked });
@@ -1015,7 +1053,13 @@ export default function Manage({
                       use={() => selectProfile(p)}
                       edit={() => open({ kind: "profile", data: p })}
                       remove={() => remove("profile", p.id)}
-                    />
+                    >
+                      {p.has_key && (
+                        <button type="button" className="link" onClick={() => browse(p)}>
+                          Browse models with this key
+                        </button>
+                      )}
+                    </Item>
                   ))}
                   <button
                     type="button"
@@ -1133,6 +1177,12 @@ function Guide({ managed }: { managed: boolean }) {
         </details>
         <details>
           <summary>Connect an API key</summary>
+          <p>
+            Already connected? Open <b>Models</b> and choose <b>Browse models with this key</b>{" "}
+            under a saved model. Each visit refreshes the list. Pick a model and choose{" "}
+            <b>Save model → Use now</b>. Switch between saved models in the chat header. Access and
+            pricing depend on your account.
+          </p>
           <p>
             Choose <b>Models → API key</b>. Pick a provider, paste the key in its key field and
             select <b>Connect</b>. Choose a model and save it. Select it in the chat header to use

@@ -31,7 +31,7 @@ Choose a local model, connect an API key or call a tool directly.</p>
 
 ### Windows desktop
 
-[**Download Relay 1.2.0 for Windows x64**](https://github.com/PhoenixOP231/relay-ai/releases/tag/v1.2.0) · [Verify the checksum and install](docs/windows.md)
+[**Download Relay 1.2.1 for Windows x64**](https://github.com/PhoenixOP231/relay-ai/releases/tag/v1.2.1) · [Verify the checksum and install](docs/windows.md)
 
 The installer includes Python, SQLite, a CPU build of Ollama and offline WebView2 setup. Relay opens in **Tools only** on first launch. No model is bundled or started. Open [**Settings → Models**](docs/media/models.png) to choose how to chat.
 
@@ -42,6 +42,8 @@ The installer includes Python, SQLite, a CPU build of Ollama and offline WebView
 | An [Ollama library](https://ollama.com/library) name | **Local model → Download** and enter the name and optional tag |
 | A downloaded chat model | [**Local model → Import GGUF**](docs/media/download.png) and choose one complete, supported GGUF file |
 | A provider key | **API key** then choose the provider and **Connect** |
+
+To use another model with a saved key, choose **Browse models with this key** in the chat model menu or under the saved model in Settings. Select an available model. [Learn about profiles and quotas](docs/providers.md).
 
 Click **Save model → Use now**. To keep using it on launch, choose **Settings → Chat → Startup model**. [Appearance](docs/media/appearance.png) lets you adjust text size, chat width, shortcuts and the sidebar.
 

@@ -183,10 +183,16 @@ def browser_test(url, engine, width):
             page.locator("textarea").press("Control+Enter")
             expect(page.get_by_text("Text chat ready.", exact=True)).to_be_visible()
             page.locator("textarea").fill("Simulate provider failure")
+            # Streamed text can be visible before the final event unlocks the composer.
+            expect(page.get_by_role("button", name="Send message")).to_be_enabled()
             page.locator("textarea").press("Control+Enter")
             expect(page.get_by_role("alert")).to_contain_text("HTTP 500")
             expect(page.locator("article").last).to_contain_text("HTTP 500")
             expect(page.locator("textarea")).to_have_value("Simulate provider failure")
+            page.locator("textarea").fill("Simulate daily quota")
+            page.get_by_role("button", name="Send message").click()
+            expect(page.get_by_role("alert")).to_contain_text("Daily quota")
+            expect(page.locator("textarea")).to_have_value("Simulate daily quota")
             assert not dialogs
             expect(page.locator("article details")).to_have_count(0)
             settings.click()
@@ -203,8 +209,19 @@ def browser_test(url, engine, width):
             fake_key = secrets.token_urlsafe(28)
 
             def catalog(route):
-                assert route.request.post_data_json == {"provider": "openai", "key": fake_key}
-                route.fulfill(json={"models": ["gpt-5.4-mini"], "recommended": "gpt-5.4-mini"})
+                payload = route.request.post_data_json
+                if "key_source" in payload:
+                    assert set(payload) == {"key_source"}
+                    assert set(payload["key_source"]) == {"id", "revision"}
+                    assert fake_key not in route.request.post_data
+                else:
+                    assert payload == {"provider": "openai", "key": fake_key}
+                route.fulfill(
+                    json={
+                        "models": ["gpt-5.4-mini", "gpt-test", "gpt-other"],
+                        "recommended": "gpt-5.4-mini",
+                    }
+                )
 
             page.route("**/api/models", catalog)
             page.locator('input[name="key"]').fill(fake_key)
@@ -215,6 +232,21 @@ def browser_test(url, engine, width):
             state = page.request.get(url + "/api/state")
             assert state.ok and fake_key not in state.text()
             assert any(p["provider"] == "openai" and p["has_key"] for p in state.json()["profiles"])
+            page.get_by_role("button", name="Browse models with this key").click()
+            expect(page.locator('input[name="key"]')).to_have_count(0)
+            page.locator('select[name="model"]').select_option("gpt-other")
+            page.get_by_role("button", name="Save model", exact=True).click()
+            expect(page.get_by_role("button", name="Edit OpenAI gpt-other")).to_be_visible()
+            state = page.request.get(url + "/api/state")
+            assert fake_key not in state.text()
+            other = next(p for p in state.json()["profiles"] if p["model"] == "gpt-other")
+            assert other["has_key"]
+            page.keyboard.press("Escape")
+            picker = page.get_by_label("Model", exact=True)
+            picker.select_option(str(other["id"]))
+            picker.select_option("browse")
+            expect(page.locator('select[name="model"] option:enabled')).to_have_count(3)
+            page.get_by_role("button", name="Back", exact=True).click()
             page.get_by_role("button", name="Edit Fixture", exact=True).click()
             page.locator('input[name="model"]').fill("changed-model")
             page.get_by_role("button", name="Save model").click()

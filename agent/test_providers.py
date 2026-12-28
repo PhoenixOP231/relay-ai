@@ -173,6 +173,14 @@ class ProviderTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([r.url.path for r in self.sent], ["/api/tags"] + ["/api/show"] * 4)
         self.assertTrue(all("authorization" not in r.headers for r in self.sent))
 
+    async def test_compatible_catalog_uses_only_operator_endpoint(self):
+        with (
+            patch.dict(os.environ, RELAY_COMPATIBLE_URL="https://model.example.org/v1"),
+            self.transport(httpx.Response(200, json={"data": [{"id": "my-model"}]})),
+        ):
+            self.assertEqual((await list_models("compatible", "test-only"))["models"], ["my-model"])
+        self.assertEqual(str(self.sent[0].url), "https://model.example.org/v1/models")
+
     async def test_catalog_boundaries(self):
         for provider, key in [("compatible", "test-only"), ("openai", ""), ("ollama", "test-only")]:
             with self.assertRaises(ValueError):
@@ -388,10 +396,33 @@ class ProviderTests(unittest.IsolatedAsyncioTestCase):
                 httpx.Response(429, headers={"Retry-After": "1"}), sse(frame({"content": "ok"}, "stop"))
             )
             sleep.assert_awaited_once()
-            self.assertEqual(result[0]["text"], "ok")
+            self.assertEqual(result[0]["type"], "status")
+            self.assertEqual(result[-1]["text"], "ok")
             self.assertEqual(len(self.sent), 2)
 
-    async def test_transient_provider_failure_retries_once_before_streaming(self):
+    async def test_daily_quota_never_retries_or_discloses_provider_body(self):
+        for reason in ("RequestsPerDayPerProjectPerModel", "daily limit", "per day"):
+            error = [{"error": {"message": "private detail " + reason}}]
+            with self.assertRaisesRegex(ProviderError, "Daily quota") as caught:
+                await self.collect(httpx.Response(429, json=error))
+            self.assertNotIn("private detail", str(caught.exception))
+            self.assertEqual(len(self.sent), 1)
+
+    async def test_rate_limit_after_overload_honors_delay_once(self):
+        with (
+            patch("agent.providers.asyncio.sleep", new_callable=AsyncMock) as sleep,
+            patch("agent.providers.random.random", return_value=0),
+        ):
+            with self.assertRaisesRegex(ProviderError, "HTTP 429"):
+                await self.collect(
+                    httpx.Response(503),
+                    httpx.Response(429, headers={"Retry-After": "32"}),
+                    httpx.Response(429),
+                )
+            self.assertEqual([call.args[0] for call in sleep.await_args_list], [1, 32])
+            self.assertEqual(len(self.sent), 3)
+
+    async def test_transient_provider_failure_retries_before_streaming(self):
         for status in (500, 502, 503, 504):
             with (
                 self.subTest(status=status),
@@ -400,17 +431,45 @@ class ProviderTests(unittest.IsolatedAsyncioTestCase):
                 result = await self.collect(
                     httpx.Response(status), sse(frame({"content": "ok"}, "stop"))
                 )
-                self.assertEqual(result[0]["text"], "ok")
+                self.assertEqual(result[0]["type"], "status")
+                self.assertEqual(result[-1]["text"], "ok")
                 self.assertEqual(len(self.sent), 2)
+                attempts = 4 if status == 503 else 2
                 with self.assertRaisesRegex(ProviderError, f"HTTP {status}"):
-                    await self.collect(httpx.Response(status), httpx.Response(status))
-                self.assertEqual(len(self.sent), 2)
+                    await self.collect(*(httpx.Response(status) for _ in range(attempts)))
+                self.assertEqual(len(self.sent), attempts)
         with self.assertRaisesRegex(ProviderError, "HTTP 503"):
             await self.collect(httpx.Response(503, headers={"Retry-After": "60"}))
         self.assertEqual(len(self.sent), 1)
         with self.assertRaises(ProviderError):
             await self.collect(sse(frame({"content": "partial"}), done=False))
         self.assertEqual(len(self.sent), 1)
+
+    async def test_busy_model_backs_off_then_completes(self):
+        with (
+            patch("agent.providers.asyncio.sleep", new_callable=AsyncMock) as sleep,
+            patch("agent.providers.random.random", return_value=0),
+        ):
+            result = await self.collect(
+                httpx.Response(503),
+                httpx.Response(503),
+                httpx.Response(503),
+                sse(frame({"content": "ready"}, "stop")),
+            )
+        self.assertEqual([call.args[0] for call in sleep.await_args_list], [1, 2, 4])
+        self.assertEqual(result[-1], {"type": "delta", "text": "ready"})
+        self.assertEqual(len({request.content for request in self.sent}), 1)
+
+    async def test_read_timeout_does_not_replay_the_prompt(self):
+        with (
+            patch.object(httpx.AsyncClient, "send", side_effect=httpx.ReadTimeout("private")) as send,
+            self.assertRaisesRegex(ProviderError, "provider timed out"),
+        ):
+            await self.collect()
+        send.assert_awaited_once()
+        timeout = send.call_args.kwargs["request"].extensions["timeout"]
+        self.assertEqual(timeout["read"], 150)
+        self.assertEqual(timeout["connect"], 8)
 
     def test_validation(self):
         with self.assertRaises(ValueError):

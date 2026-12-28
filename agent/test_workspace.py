@@ -196,6 +196,31 @@ class WorkspaceTests(TransactionTestCase):
         self.assertTrue(limit("sample", "notes", 1))
         self.assertFalse(limit("sample", "notes", 1))
 
+    def test_browse_and_reuse_saved_key_is_bound_to_user_revision_and_destination(self):
+        pk = self.profile()
+        source = Connection.objects.get(pk=pk)
+        ref = {"id": pk, "revision": source.updated.isoformat()}
+        data = {"name": "Second", "model": "new-model", "provider": "openai", "key_source": ref}
+        with patch.object(providers, "list_models", return_value={"models": ["new-model"]}) as lookup:
+            result = self.post("models", key_source=ref)
+            self.assertEqual(result.json(), {"models": ["new-model"]})
+            lookup.assert_awaited_once_with("openai", self.key)
+            self.assertEqual(self.post("models", key_source=ref, provider="gemini").status_code, 400)
+            self.assertEqual(self.post("profile", **{**data, "provider": "gemini"}).status_code, 400)
+            self.assertEqual(self.post("profile", **data, key="other").status_code, 400)
+            self.assertEqual(self.post("profile", **data).status_code, 200)
+            state = self.client.get("/api/state").json()
+            self.assertNotIn(self.key, json.dumps(state))
+            self.assertEqual(len(state["profiles"]), 2)
+            self.assertTrue(all(p["has_key"] for p in state["profiles"]))
+            source.save()
+            self.assertEqual(self.post("models", key_source=ref).status_code, 400)
+            self.assertEqual(self.post("profile", **{**data, "name": "Third"}).status_code, 400)
+            self.client.force_login(User.objects.create_user(username="another"))
+            self.assertEqual(self.post("models", key_source=ref).status_code, 404)
+            self.assertEqual(self.post("profile", **data).status_code, 404)
+            self.assertEqual(lookup.await_count, 1)
+
     def test_isolation_and_encryption(self):
         pk = self.profile()
         row = Connection.objects.get(pk=pk)
@@ -304,6 +329,22 @@ class WorkspaceTests(TransactionTestCase):
         self.assertIn("**56**", Run.objects.get().answer)
         self.assertEqual(events[-1]["output"], 781)
         self.assertFalse(any(e["type"] == "error" for e in events))
+
+    def test_late_provider_timeout_preserves_result_without_replaying_tool(self):
+        pk = self.profile(tools=True)
+
+        async def stream(config, messages, tools, limit):
+            if messages[-1]["role"] == "tool":
+                raise providers.ProviderError("Model provider timed out.")
+            name = next(t["name"] for t in tools if t["name"].endswith("_calculate"))
+            yield {"type": "call", "id": "math", "name": name, "arguments": {"expression": "12*13"}}
+
+        with patch.object(providers, "stream", stream):
+            events = self.run_agent("Multiply twelve and thirteen", profile=pk, share="yes")
+        self.assertEqual(sum(e.get("status") == "success" for e in events), 1)
+        self.assertTrue(any(e["type"] == "delta" and "**156**" in e["text"] for e in events))
+        self.assertIn("timed out", Run.objects.get().answer)
+        self.assertEqual(Run.objects.get().status, "failed")
 
     def test_standalone_clock_uses_workspace_without_contacting_provider(self):
         pk = self.profile(tools=True)

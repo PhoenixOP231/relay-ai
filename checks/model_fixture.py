@@ -15,6 +15,11 @@ class Handler(BaseHTTPRequestHandler):
         last = data["messages"][-1]
         delta: dict
         if not data.get("tools"):
+            if last["content"] == "Simulate daily quota":
+                self.send_response(429)
+                self.end_headers()
+                self.wfile.write(b'{"error":{"message":"RequestsPerDayPerModel"}}')
+                return
             if last["content"] == "Simulate provider failure":
                 self.send_response(500)
                 self.send_header("Retry-After", "0")

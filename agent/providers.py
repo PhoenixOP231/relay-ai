@@ -29,6 +29,7 @@ _PREFERRED = {
     "anthropic": "claude-sonnet-4-6",
     "gemini": "gemini-helium",
     "openrouter": "openai/gpt-5.4-mini",
+    "compatible": "",
     "ollama": "",
     "system_ollama": "",
 }
@@ -185,6 +186,8 @@ async def list_models(provider: str, key: str = "") -> dict:
         raise ValueError("Invalid model discovery request.")
     base = _BASES[provider]
     headers = {"Accept-Encoding": "identity"}
+    if provider == "compatible":
+        base = _endpoint(provider).removesuffix("/chat/completions")
     if provider == "ollama":
         try:
             await asyncio.to_thread(local_models.ensure_runtime)
@@ -275,7 +278,7 @@ async def list_models(provider: str, key: str = "") -> dict:
         raise CatalogError("The provider returned invalid model metadata.") from None
     models = sorted(candidates, key=lambda name: (not candidates[name], name != _PREFERRED[provider]))
     result = {"models": models, "recommended": models[0] if models else ""}
-    if provider in ("ollama", "system_ollama"):
+    if provider in ("ollama", "system_ollama", "openrouter"):
         result["tools"] = candidates
     return result
 
@@ -522,6 +525,18 @@ class _Reply:
         return results
 
 
+async def _daily_quota(response: httpx.Response) -> bool:
+    """Recognize a daily limit without exposing the provider's error body."""
+    if response.headers.get("content-encoding", "identity") != "identity":
+        return False
+    body = bytearray()
+    async for chunk in response.aiter_bytes():
+        body.extend(chunk[: 16384 - len(body)])
+        if len(body) >= 16384:
+            break
+    return bool(re.search(rb"per[ _-]?day|daily (?:quota|limit)|requests/day", body, re.IGNORECASE))
+
+
 async def stream(
     config: dict, messages: list[dict], tools: list[dict], max_tokens: int
 ) -> AsyncIterator[dict]:
@@ -542,22 +557,37 @@ async def stream(
         async with (
             asyncio.timeout(180),
             httpx.AsyncClient(
-                # A cold Ollama GPU runner can take over a minute to load the model.
-                timeout=httpx.Timeout(
-                    150 if config["provider"] in ("ollama", "system_ollama") else 60, connect=8
-                ),
+                # Busy hosted models and cold local runners can both take over a minute
+                # to send headers. The run deadline still covers all turns and retries.
+                timeout=httpx.Timeout(60, read=150, connect=8),
                 trust_env=False,
                 follow_redirects=False,
             ) as client,
         ):
-            for attempt in range(2):
+            rate_limited = False
+            for attempt in range(4):
                 async with client.stream("POST", url, headers=headers, json=body) as response:
                     status = response.status_code
-                    # Only retry an explicit temporary rejection before reading any output.
                     transient = status in (500, 502, 503, 504)
-                    if attempt == 0 and (status == 429 or transient):
-                        delay = response.headers.get("Retry-After", "1")
-                        if re.fullmatch(r"[0-9]{1,2}", delay) and int(delay) <= 10:
+                    # Retry only explicit rejections, never an ambiguous read timeout.
+                    # A temporary overload can be followed by a separate rate limit.
+                    retry = status == 503 or (attempt == 0 and transient)
+                    if status == 429:
+                        if await _daily_quota(response):
+                            raise ProviderError(
+                                "Daily quota reached for this model (HTTP 429). "
+                                "Choose another model from the model menu or wait for the quota to reset."
+                            )
+                        retry = not rate_limited
+                        rate_limited = True
+                    if attempt < 3 and retry:
+                        delay = response.headers.get(
+                            "Retry-After", "10" if status == 429 else str(2**attempt)
+                        )
+                        if re.fullmatch(r"[0-9]{1,2}", delay) and int(delay) <= (
+                            60 if status == 429 else 10
+                        ):
+                            yield {"type": "status", "text": f"Provider busy (HTTP {status}). Retrying…"}
                             await asyncio.sleep(int(delay) + random.random() / 2)
                             continue
                     if transient:

@@ -112,6 +112,16 @@ async function request(path: string, body?: object, signal?: AbortSignal) {
 export async function api<T = unknown>(path: string, body?: object): Promise<T> {
   return (await request(path, body)).json();
 }
+export type ModelList = { models: string[]; recommended: string; tools?: Record<string, boolean> };
+export type ModelSetup = "openai" | "ollama" | { source: Profile; catalog: ModelList };
+export function keySource({ id, revision }: Profile) {
+  return { id, revision };
+}
+export async function browseModels(source: Profile) {
+  const catalog = await api<ModelList>("models", { key_source: keySource(source) });
+  if (!catalog.models.length) throw Error("This key returned no compatible chat models.");
+  return { source, catalog };
+}
 export async function fetchState() {
   const state = await api<State | Workspace>("state");
   csrf = state.csrf;

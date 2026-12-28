@@ -98,11 +98,30 @@ def unpack(row: Connection, private: bool = False) -> dict:
     return data
 
 
+class KeySource(Payload):
+    id: int = Field(gt=0)
+    revision: str
+
+
+def saved_key(user, source: dict) -> tuple[str, str]:
+    ref = KeySource.model_validate(source)
+    row = Connection.objects.get(owner=user, kind="profile", pk=ref.id)
+    if not row.encrypted or row.updated.isoformat() != ref.revision:
+        raise PublicError("Saved connection changed. Refresh and choose it again.")
+    return row.config["provider"], unpack(row, True)["key"]
+
+
 def save_config(user, kind: str, body: dict) -> None:
     from . import connectors, providers
 
     server = kind == "server"
     field = "token" if server else "key"
+    if not server and "key_source" in body:
+        provider, key = saved_key(user, body["key_source"])
+        if body.get("id") is not None or "key" in body or body.get("provider") != provider:
+            raise PublicError("Use a saved key only for a new model at the same provider.")
+        body = {k: v for k, v in body.items() if k != "key_source"}
+        body["key"] = key
     data = (Server if server else Profile).model_validate(body).model_dump()
     pk = data.pop("id")
     rows = Connection.objects.filter(owner=user, kind=kind)

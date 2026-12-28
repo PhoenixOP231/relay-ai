@@ -21,7 +21,7 @@ if ((Get-FileHash .\Relay-Setup-x64-standard.exe -Algorithm SHA256).Hash -ne $ex
 
 Open **Settings → Models**. The **How to use** section includes step-by-step instructions.
 
-- **API key** lets you select a provider, paste a key, click **Connect** and pick a model. The composer displays the destination before sending.
+- **API key** lets you select a provider, paste a key, click **Connect** and pick a model. For a saved key, choose **Browse models with this key** from the chat model menu or Settings. Save another model and switch between profiles in the header.
 - **Local model → Installed → Connect** lists models already in Relay. For a running system installation select **Ollama on this PC (port 11434)** as the provider and connect.
 - **Local model → Download** accepts a name from the [Ollama library](https://ollama.com/library), including a publisher and tag. Choose **Download model** and keep the window open.
 - **Local model → Import GGUF** opens a [file picker](media/download.png). Select one complete .gguf chat model in Downloads. Use a trusted source and allow twice the file size in free space. Your original stays in place. Support depends on the bundled Ollama runtime and available RAM.

@@ -34,10 +34,12 @@ import { Brand, Landscape } from "./Art";
 import {
   type Approval,
   api,
+  browseModels,
   download,
   efforts,
   errorText,
   type Message,
+  type ModelSetup,
   run,
   type Workspace,
 } from "./api";
@@ -206,7 +208,7 @@ export default function Chat({
   setDark: (value: boolean) => void;
 }) {
   const [page, setPage] = useState<Page>();
-  const [setup, setSetup] = useState<"openai" | "ollama">();
+  const [setup, setSetup] = useState<ModelSetup>();
   const [search, setSearch] = useState("");
   const [collapsed, collapse] = useState(() => deviceOptions(state).compact);
   const [mobile, showMobile] = useState(false);
@@ -250,7 +252,7 @@ export default function Chat({
   const history = state.chats.filter((c) =>
     c.title.toLowerCase().includes(search.trim().toLowerCase()),
   );
-  const open = (p: Page, provider?: "openai" | "ollama") => {
+  const open = (p: Page, provider?: ModelSetup) => {
     setSetup(provider);
     setPage(p);
     showMobile(false);
@@ -383,7 +385,7 @@ export default function Chat({
             !input.current?.value &&
             !response.text &&
             !response.events.length &&
-            /HTTP 50[0234]|provider timed out/.test(e.text)
+            /HTTP (429|50[0234])|provider timed out|Task timed out/.test(e.text)
           ) {
             // Preserve any new text the user typed while waiting. Never resend automatically.
             setDraft((current) => current || draft);
@@ -578,8 +580,22 @@ export default function Chat({
               aria-label="Model"
               value={model}
               disabled={locked}
-              onChange={(e) => {
+              onChange={async (e) => {
                 const value = e.target.value;
+                if (value === "browse" && selected) {
+                  setLoading(true);
+                  setError("");
+                  setStatus("Loading available models…");
+                  try {
+                    open("Settings", await browseModels(selected));
+                  } catch (e) {
+                    setError(errorText(e));
+                  } finally {
+                    setStatus("");
+                    setLoading(false);
+                  }
+                  return;
+                }
                 if (value === "add") {
                   open("Settings");
                   return;
@@ -595,6 +611,7 @@ export default function Chat({
                   {p.name}
                 </option>
               ))}
+              {selected?.has_key && <option value="browse">Browse models with this key…</option>}
               <option value="add">Add model…</option>
             </select>
             <ChevronDown />

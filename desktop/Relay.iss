@@ -1,7 +1,7 @@
 [Setup]
 AppId=Relay.Local.Desktop
 AppName=Relay
-AppVersion=1.2.0
+AppVersion=1.2.1
 DefaultDirName={localappdata}\Programs\Relay
 PrivilegesRequired=lowest
 SetupArchitecture=x64

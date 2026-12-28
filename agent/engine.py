@@ -60,6 +60,7 @@ class Session:
         self.approval_lock = asyncio.Lock()
         self.reviewed = False
         self.assistant = ""
+        self.pending_results: list[tuple[str, dict, str]] = []
         self.calls = 0
         self.cap = 0.0
         self.budget = 0
@@ -258,7 +259,9 @@ class Session:
         usage = None
         pending = ""
         async for part in providers.stream(profile, messages, tools, limit):
-            if part["type"] == "usage":
+            if part["type"] == "status":
+                await self.emit("status", text=part["text"])
+            elif part["type"] == "usage":
                 usage = part
             elif part["type"] == "call":
                 calls.append(part)
@@ -342,6 +345,7 @@ class Session:
                 "status", text=f"{profile['name']} · " + ("Checking tool results" if turn else "Working")
             )
             text, calls = await self.complete(profile, messages, tools if turn < 5 else [])
+            self.pending_results.clear()
             if not calls:
                 if failures:
                     await self.emit(
@@ -391,13 +395,17 @@ class Session:
                 )
             if text:
                 await self.emit("delta", text="\n\n")
-            # Keep verified local results visible even when the next model turn cannot fit.
+            # Retain only successful built-in results until the next model turn completes.
+            if len(jobs) == len(calls) and not failures:
+                self.pending_results = [
+                    (self.catalog[part["name"]][1]["name"], part["arguments"], answers[i][1])
+                    for i, part in enumerate(calls)
+                ]
             remaining = self.budget - self.metrics["input"] - self.metrics["output"]
             if min(remaining, profile["context"]) < input_bound(messages, tools) + 32:
-                if len(jobs) == len(calls) and not failures:
-                    for i, part in enumerate(calls):
-                        name = self.catalog[part["name"]][1]["name"]
-                        await self.display_result(name, part["arguments"], answers[i][1])
+                if self.pending_results:
+                    for result in self.pending_results:
+                        await self.display_result(*result)
                     await self.emit(
                         "delta",
                         text="These are the tool results. The remaining token budget cannot cover a model summary.",
@@ -573,8 +581,15 @@ async def events(run, profile, effort, document, secrets, rows, use_tools=True):
     session = Session(run, document, secrets)
 
     async def produce():
-        async with asyncio.timeout(180):
-            await session.run_task(profile, effort, rows, use_tools)
+        try:
+            async with asyncio.timeout(180):
+                await session.run_task(profile, effort, rows, use_tools)
+        except (TimeoutError, PublicError):
+            if session.pending_results:
+                await session.emit("delta", text="\n\n**Completed tool results**\n\n")
+                for result in session.pending_results:
+                    await session.display_result(*result)
+            raise
 
     task = asyncio.create_task(produce())
     pending = None
@@ -583,6 +598,8 @@ async def events(run, profile, effort, document, secrets, rows, use_tools=True):
     try:
         yield serialize({"type": "start", "run": str(run.id), "chat": run.chat_id}) + "\n"
         last = 0.0
+        next_update = time.monotonic() + 10
+        progress = ""
         while not task.done() or not session.queue.empty():
             if time.monotonic() - last > 0.3:
                 last = time.monotonic()
@@ -592,9 +609,18 @@ async def events(run, profile, effort, document, secrets, rows, use_tools=True):
             pending = asyncio.create_task(session.queue.get())
             await asyncio.wait((task, pending), timeout=0.25, return_when=asyncio.FIRST_COMPLETED)
             if pending.done():
-                yield serialize(pending.result()) + "\n"
+                item = pending.result()
+                progress = item["text"] if item["type"] == "status" else ""
+                next_update = time.monotonic() + 10
+                yield serialize(item) + "\n"
             else:
                 pending.cancel()
+                if progress and time.monotonic() >= next_update:
+                    seconds = elapsed(session.start) // 1000
+                    yield (
+                        serialize({"type": "status", "text": f"{progress} · {seconds}s elapsed"}) + "\n"
+                    )
+                    next_update = time.monotonic() + 10
         if status != "cancelled":
             await task
             status = "completed"
