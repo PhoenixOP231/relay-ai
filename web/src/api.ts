@@ -46,7 +46,6 @@ export interface Workspace extends State {
   chats: { id: number; title: string; updated: string }[];
   servers: Server[];
   profiles: Profile[];
-  quick_models: (Omit<Profile, "id"> & { id: string })[];
   memories: { id: number; text: string; updated: string }[];
   preferences: { memory: boolean; retention: number };
 }

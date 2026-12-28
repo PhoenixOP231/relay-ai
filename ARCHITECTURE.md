@@ -72,7 +72,9 @@ Discovery, downloads, imports and local inference start the packaged Ollama serv
 
 Desktop GGUF imports use a CSRF-protected loopback upload in sequential chunks of up to 2 MB. The server chooses a temporary path, validates the file signature and free space, hashes the file and registers it with Ollama by digest. The original stays untouched. Imported models receive a digest suffix and their chat and tool capabilities come from Ollama. The launcher cleans abandoned transfers on startup.
 
-Gemini Fast is an explicit, revision-bound Flash Lite choice derived from a Helium profile without configured prices or cost caps. The server maps the requested alias to a fixed model ID, keeps the key in its existing vault entry and excludes the derived model from automatic ranking. Helium keeps its own latency statistics. No request silently changes models. The Settings guide ships in the existing management bundle and works offline.
+Only saved model profiles appear alongside Tools only and Auto route. Relay sends the selected profile revision with each run. A standalone UTC clock lookup can run directly on the enabled built-in server when tools are on. Other model requests use the normal agent loop. The Settings guide works offline.
+
+The stream parser matches tool fragments by numeric index or stable call ID. It keeps opaque provider signatures for the next turn and rejects ambiguous fragments before execution. When a summary would exceed the remaining token reservation, Relay can display verified built-in results directly. External actions still require approval.
 
 The per-user Windows installer uses Inno Setup and a fresh staging directory. Embedded Python loads only bundled libraries via python313._pth. Its presence selects the packaged SQLite workspace on 127.0.0.1:18766 and private Ollama on 127.0.0.1:11435. The launcher opens a Windows job for its own process tree. Closing the window releases the helper's stdin pipe and terminates the job. The development launchers continue using their original ports and persistent services.
 

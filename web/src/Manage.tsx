@@ -989,7 +989,7 @@ export default function Manage({
                       <KeyRound />
                       <span>
                         <b>API key</b>
-                        <small>OpenAI, Gemini, Anthropic and more</small>
+                        <small>Connect your preferred provider</small>
                       </span>
                     </button>
                   </div>
@@ -1061,8 +1061,8 @@ function Guide({ managed }: { managed: boolean }) {
     <section className="guide">
       <h3>How to use Relay</h3>
       <p>
-        Start with a local model, an API key or built-in tools. Set your preferred startup model
-        under Chat.
+        Connect your own local model or API key to run tasks. Set your preferred startup model under
+        Chat.
       </p>
       <div>
         <details open>
@@ -1145,11 +1145,6 @@ function Guide({ managed }: { managed: boolean }) {
         </details>
         <details>
           <summary>Get quicker replies</summary>
-          <p>
-            For everyday questions, choose <b>Gemini Fast (Flash Lite)</b> if listed. It uses the
-            same key as Helium. If you set custom prices or a cost cap, add Flash Lite separately
-            with its own prices.
-          </p>
           <p>
             Use lower reasoning effort for short questions. High effort can take longer. Turn off{" "}
             <b>Let models use tools</b> to skip tool discovery for text chat. Turn it back on for

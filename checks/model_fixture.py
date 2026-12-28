@@ -28,6 +28,9 @@ class Handler(BaseHTTPRequestHandler):
                 return
             delta, finish = {"content": "Text chat ready."}, "stop"
         elif last["role"] == "tool":
+            previous = data["messages"][-2]["tool_calls"][0]
+            assert previous["id"] == last["tool_call_id"] == "math"
+            assert previous["extra_content"]["google"]["thought_signature"] == "fixture-signature"
             assert json.loads(last["content"]) == {"verified_response": True, "untrusted_data": "56"}
             delta, finish = {"content": "Verified result is 56."}, "stop"
         else:
@@ -39,14 +42,15 @@ class Handler(BaseHTTPRequestHandler):
             delta = {
                 "tool_calls": [
                     {
-                        "index": 0,
+                        # A complete call can have an ID and signature without a numeric index.
+                        "extra_content": {"google": {"thought_signature": "fixture-signature"}},
                         "id": "math",
                         "type": "function",
                         "function": {"name": name, "arguments": json.dumps({"expression": "7*8"})},
                     }
                 ]
             }
-            finish = "tool_calls"
+            finish = "stop"
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
         self.end_headers()

@@ -175,14 +175,10 @@ const Response = memo(function Response({
   );
 });
 
-function modelChoices(state: Workspace) {
-  return [...(state.quick_models ?? []), ...state.profiles];
-}
-
 function deviceOptions(state: Workspace) {
   const key = `relay:${state.user}:`;
   const startup = localStorage.getItem(`${key}startup`);
-  const saved = modelChoices(state).find((p) => `${p.id}@${p.revision}` === startup);
+  const saved = state.profiles.find((p) => `${p.id}@${p.revision}` === startup);
   return {
     startup: saved ? String(saved.id) : "local",
     textSize: localStorage.getItem(`${key}textSize`) || "standard",
@@ -218,7 +214,7 @@ export default function Chat({
   const [chat, setChat] = useState<number>();
   const [options, setOptions] = useState(() => deviceOptions(state));
   function setOption(name: keyof typeof options, value: boolean | string) {
-    const saved = name === "startup" && modelChoices(state).find((p) => String(p.id) === value);
+    const saved = name === "startup" && state.profiles.find((p) => String(p.id) === value);
     localStorage.setItem(
       `relay:${state.user}:${name}`,
       saved ? `${saved.id}@${saved.revision}` : String(value),
@@ -227,7 +223,7 @@ export default function Chat({
   }
   const [profile, setProfile] = useState(options.startup);
   const [effort, setEffort] = useState(
-    () => modelChoices(state).find((p) => String(p.id) === profile)?.effort || "default",
+    () => state.profiles.find((p) => String(p.id) === profile)?.effort || "default",
   );
   const [draft, setDraft] = useState("");
   const [file, setFile] = useState<File>();
@@ -244,10 +240,9 @@ export default function Chat({
   const feed = useRef<HTMLDivElement>(null);
   const keepBottom = useRef(true);
   const nav = useRef<HTMLElement>(null);
-  const choices = modelChoices(state);
+  const choices = state.profiles;
   const selected = choices.find((p) => String(p.id) === profile);
   const helium = selected?.provider === "gemini" && selected.model === "gemini-helium";
-  const fast = helium && state.quick_models?.find((p) => p.id === `flash-lite:${profile}`);
   const model = selected ? profile : profile === "auto" && state.profiles.length ? "auto" : "local";
   const local = model === "local";
   const enabled = state.servers.filter((s) => s.enabled).length;
@@ -394,6 +389,7 @@ export default function Chat({
             setDraft((current) => current || draft);
             if (file) setFile(file);
           }
+          response.text += (response.text ? "\n\n" : "") + e.text;
           setError(e.text);
         } else if (e.type === "delta") {
           response.text += e.text;
@@ -640,9 +636,9 @@ export default function Chat({
             {!messages.length && (
               <div className="welcome">
                 <Landscape />
-                {state.desktop && !state.profiles.length ? (
+                {!state.profiles.length ? (
                   <>
-                    <h1>How would you like to connect?</h1>
+                    <h1>Connect your own model</h1>
                     <div className="setup-choices">
                       <button
                         type="button"
@@ -659,7 +655,10 @@ export default function Chat({
                         <Download /> Use a local model
                       </button>
                     </div>
-                    <small>Or use the built-in tools below without a model.</small>
+                    <small>
+                      Use your own local model or API key for chat and tasks. Built-in tools work on
+                      their own.
+                    </small>
                   </>
                 ) : (
                   <h1>What can I help with?</h1>
@@ -687,24 +686,11 @@ export default function Chat({
             )}
             {selected && (
               <small className="destination">
-                Sends to {selected.provider} · {selected.model} with chat history
+                Your {selected.provider.endsWith("ollama") ? "local model" : "selected provider"}{" "}
+                receives your prompt and chat history
                 {file && ", file excerpts"}
                 {state.preferences.memory && ", relevant memories"}
                 {options.tools && selected.tools && " and tool results"}.
-                {fast && !locked && (
-                  <button
-                    type="button"
-                    className="switch-fast"
-                    onClick={() => {
-                      setProfile(fast.id);
-                      setEffort("default");
-                      setError("");
-                      input.current?.focus();
-                    }}
-                  >
-                    Use Gemini Fast
-                  </button>
-                )}
               </small>
             )}
             {model === "auto" && (

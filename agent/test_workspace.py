@@ -290,6 +290,41 @@ class WorkspaceTests(TransactionTestCase):
         self.assertGreater(events[-1]["cost"], 0)
         self.assertEqual(Run.objects.get().answer, "Verified 42")
 
+    def test_completed_builtin_visible_on_tight_followup_budget(self):
+        pk = self.profile(tools=True, budget=4096)
+
+        async def stream(config, messages, tools, limit):
+            self.assertEqual(messages[-1]["role"], "user")
+            name = next(t["name"] for t in tools if t["name"].endswith("_calculate"))
+            yield {"type": "usage", "input": 1866, "output": 781}
+            yield {"type": "call", "id": "math", "name": name, "arguments": {"expression": "7*8"}}
+
+        with patch.object(providers, "stream", stream):
+            events = self.run_agent("Multiply seven by eight", profile=pk, share="yes")
+        self.assertIn("**56**", Run.objects.get().answer)
+        self.assertEqual(events[-1]["output"], 781)
+        self.assertFalse(any(e["type"] == "error" for e in events))
+
+    def test_standalone_clock_uses_workspace_without_contacting_provider(self):
+        pk = self.profile(tools=True)
+        with patch.object(providers, "stream") as stream:
+            events = self.run_agent("What time is it in UTC?", profile=pk, share="yes")
+            stream.assert_not_called()
+        self.assertTrue(
+            any(e.get("name") == "current_time" and e["status"] == "success" for e in events)
+        )
+        self.assertIn("UTC time", Run.objects.get().answer)
+
+        async def reply(*args):
+            yield {"type": "delta", "text": "model response"}
+
+        with patch.object(providers, "stream", reply):
+            for question, mode in (("what time is it", "off"), ("What time is it in Tokyo?", "on")):
+                events = self.run_agent(question, profile=pk, share="yes", tools=mode)
+                self.assertEqual(
+                    "".join(e["text"] for e in events if e["type"] == "delta"), "model response"
+                )
+
     def test_chat_without_tools_skips_mcp_discovery_and_review(self):
         async def stream(config, messages, tools, limit):
             self.assertEqual(tools, [])
@@ -366,34 +401,22 @@ class WorkspaceTests(TransactionTestCase):
             )
         self.assertEqual(Run.objects.get().answer, "Checked excerpts")
 
-    def test_fast_gemini_uses_existing_revision_and_only_the_requested_model(self):
+    def test_only_saved_profiles_are_selectable(self):
         pk = self.profile(provider="gemini", model="gemini-helium")
-        other = self.profile("Other")
-        priced = self.profile("Priced", provider="gemini", model="gemini-helium", input_price=1)
         state = self.client.get("/api/state").json()
-        (fast,) = state["quick_models"]
-        self.assertEqual(fast["id"], f"flash-lite:{pk}")
+        self.assertNotIn("quick_models", state)
         self.assertNotIn(self.key, json.dumps(state))
-        self.assertNotIn("key", fast)
-        for key in (other, priced, pk):
-            revision = Connection.objects.get(pk=key).updated.isoformat() if key != pk else "old"
-            response = self.client.post(
-                "/api/run",
-                {"text": "Test", "profile": f"flash-lite:{key}", "revision": revision, "share": "yes"},
-            )
-            self.assertEqual(response.status_code, 409)
-
-        async def stream(config, messages, *args):
-            self.assertEqual(config["model"], "gemini-flash-lite-latest")
-            self.assertIn(config["model"], messages[0]["content"])
-            self.assertEqual(config["key"], self.key)
-            yield {"type": "delta", "text": "ok"}
-
-        with patch.object(providers, "stream", stream):
-            self.run_agent("Test", profile=fast["id"], revision=fast["revision"], share="yes")
-        self.assertEqual(Run.objects.get().answer, "ok")
-        self.assertIsNone(Run.objects.get().provider_id)
-        self.assertEqual(Connection.objects.get(pk=pk).config["model"], "gemini-helium")
+        self.assertEqual([p["id"] for p in state["profiles"]], [pk])
+        response = self.client.post(
+            "/api/run",
+            {
+                "text": "Test",
+                "profile": f"flash-lite:{pk}",
+                "revision": state["profiles"][0]["revision"],
+                "share": "yes",
+            },
+        )
+        self.assertEqual(response.status_code, 409)
 
     def test_partial_stream_redaction(self):
         pk = self.profile()

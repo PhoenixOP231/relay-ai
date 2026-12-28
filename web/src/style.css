@@ -581,14 +581,6 @@ header .theme {
   overflow-wrap: anywhere;
   color: var(--muted);
 }
-.switch-fast {
-  display: inline;
-  color: var(--accent);
-  padding: 2px 6px;
-  font-size: inherit;
-  text-decoration: underline;
-  text-underline-offset: 2px;
-}
 .attach {
   color: var(--ink);
 }

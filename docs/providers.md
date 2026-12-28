@@ -10,9 +10,9 @@ Catalog requests use the authenticated same-origin endpoint `POST /api/models`, 
 
 ### Chat settings
 
-**Gemini Fast (Flash Lite)** uses the Helium connection's key for `gemini-flash-lite-latest` when selected. The original Helium model remains available. If you use custom pricing or a spending cap, configure Flash Lite as a separate profile so the price estimates stay model-specific. Access depends on the account. Helium uses minimal effort for the default setting with no temperature override. High effort remains selectable. See [Google's effort mapping](https://aistudio.google.com/docs/openai).
+Use your own local model or API key. Save a separate profile for each model you want to use. Lower reasoning effort can help with short questions. With model tools enabled, standalone UTC clock requests use the built-in clock directly.
 
-Select a saved provider in the header. Relay shows the provider and model by the composer. Sending shares the prompt and relevant context with that destination. Enable **Confirm each send to a saved model** in Settings for a separate confirmation. Auto routing, fallback and external tool actions still need approval.
+Select a saved provider in the header. The header identifies your selected profile. The composer describes which context it receives. Sending shares the prompt and relevant context with that destination. Enable **Confirm each send to a saved model** in Settings for a separate confirmation. Auto routing, fallback and external tool actions still need approval.
 
 **Settings → Chat → Startup model** applies the next time the workspace opens. It remembers a specific saved profile revision on this device. Editing or deleting that profile resets the startup choice to Tools only. Choose the updated profile again to restore it. Turn off **Let models use tools** for text-only chat without MCP discovery. Direct commands in Tools only still work.
 

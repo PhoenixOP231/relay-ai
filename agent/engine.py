@@ -40,6 +40,11 @@ def elapsed(start):
     return round((time.perf_counter() - start) * 1000)
 
 
+def input_bound(messages, tools):
+    # Conservative upper bound when provider tokenizers differ.
+    return len(serialize([messages, tools]).encode()) + 64
+
+
 class Session:
     def __init__(self, run: Run, document: str, secrets: tuple[str, ...]):
         self.run = run
@@ -200,7 +205,7 @@ class Session:
             await self.emit(
                 "delta",
                 text="Tools only can calculate, check UTC time, analyze a file or list connected tools. "
-                "For open-ended questions, add a model in Settings.\n\nUse `/call Workspace calculate {"
+                "For chat and agent tasks, connect your own local model or API key in Settings.\n\nUse `/call Workspace calculate {"
                 + '"expression":"6*7"}` to run a tool directly.',
             )
             return
@@ -212,32 +217,29 @@ class Session:
         for (name, args), (ok, value) in zip(work, results, strict=True):
             if not ok:
                 raise PublicError(value)
-            if name == "analyze_text":
-                label = (
-                    "Text analysis (first 100,000 characters)"
-                    if len(self.document) > 100000
-                    else "Text analysis"
-                )
-                line = (
-                    label
-                    + "\n\n```json\n"
-                    + json.dumps(json.loads(value), indent=2, ensure_ascii=False)
-                    + "\n```"
-                )
-            elif name == "current_time":
-                line = f"UTC time · **{value}**"
-            else:
-                line = f"`{args['expression']}` = **{value}**"
-            await self.emit("delta", text=line + "\n\n")
+            await self.display_result(name, args, value)
+
+    async def display_result(self, name, args, value):
+        if name == "analyze_text":
+            label = (
+                "Text analysis (first 100,000 characters)"
+                if len(self.document) > 100000
+                else "Text analysis"
+            )
+            line = (
+                label
+                + "\n\n```json\n"
+                + json.dumps(json.loads(value), indent=2, ensure_ascii=False)
+                + "\n```"
+            )
+        elif name == "current_time":
+            line = f"UTC time · **{value}**"
+        else:
+            line = f"`{args['expression']}` = **{value}**"
+        await self.emit("delta", text=line + "\n\n")
 
     async def complete(self, profile, messages, tools, review=False):
-        if profile["provider"] == "gemini" and not review:
-            identity = (
-                f"Relay is using Google Gemini, model ID {profile['model']}. If asked, report this ID."
-            )
-            messages = [{"role": "system", "content": f"{POLICY}\n{identity}"}, *messages[1:]]
-        # Count UTF-8 bytes conservatively for spend reservations when tokenizers differ.
-        estimated = len(serialize([messages, tools]).encode()) + 64
+        estimated = input_bound(messages, tools)
         remaining = self.budget - self.metrics["input"] - self.metrics["output"]
         limit = min(800 if review else 4096, min(remaining, profile["context"]) - estimated)
         if self.cap:
@@ -389,6 +391,19 @@ class Session:
                 )
             if text:
                 await self.emit("delta", text="\n\n")
+            # Keep verified local results visible even when the next model turn cannot fit.
+            remaining = self.budget - self.metrics["input"] - self.metrics["output"]
+            if min(remaining, profile["context"]) < input_bound(messages, tools) + 32:
+                if len(jobs) == len(calls) and not failures:
+                    for i, part in enumerate(calls):
+                        name = self.catalog[part["name"]][1]["name"]
+                        await self.display_result(name, part["arguments"], answers[i][1])
+                    await self.emit(
+                        "delta",
+                        text="These are the tool results. The remaining token budget cannot cover a model summary.",
+                    )
+                    return
+                tools = []
         raise PublicError("Step limit reached.")
 
     async def run_task(self, selection, effort, rows, use_tools):
@@ -399,6 +414,24 @@ class Session:
             await self.discover(servers)
             return await self.local()
         profiles = {str(row.pk): unpack(row, True) for row in rows if row.kind == "profile"}
+        # A standalone clock lookup needs no model inference or chat disclosure.
+        if (
+            use_tools
+            and profiles.get(selection, {}).get("tools")
+            and not self.document
+            and re.fullmatch(
+                r"(?i)(?:what time is it(?: in utc)?|(?:what(?:'s| is) the )?(?:current )?utc time)[?.]?",
+                self.run.question.strip(),
+            )
+        ):
+            clocks = [
+                r
+                for r in servers
+                if r.config["transport"] == "builtin" and "current_time" not in r.config["blocked"]
+            ]
+            if clocks:
+                await self.discover(clocks)
+                return await self.local()
         prior = [
             (q, a)
             async for q, a in Run.objects.filter(
@@ -454,12 +487,6 @@ class Session:
                 {"provider": profile["provider"], "model": profile["model"]},
             ):
                 raise PublicError("Model sharing declined.")
-        elif selection.startswith("flash-lite:"):
-            fast = providers.flash_lite(profiles[selection.removeprefix("flash-lite:")])
-            if not fast:
-                raise PublicError("Choose a saved model.")
-            # Do not attribute Flash Lite latency or reliability to the saved Helium profile.
-            profile = {**fast, "id": None}
         elif selection in profiles:
             profile = profiles[selection]
         else:

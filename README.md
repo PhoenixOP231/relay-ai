@@ -18,14 +18,14 @@ Choose a local model, connect an API key or call a tool directly.</p>
 
 | Decision | How Relay handles it |
 | --- | --- |
-| Where a prompt goes | The composer shows the destination. Use local Ollama or save a key for OpenAI, Anthropic, Gemini or OpenRouter. Automatic selection and fallback require confirmation. |
+| Where a prompt goes | Use your own local model or API key. The header shows your chosen profile. Automatic selection and fallback require confirmation. |
 | Which tools can run | Inspect server capabilities, block tools and review the destination and arguments before an external call. Turn off tool discovery for plain chat. |
 | What persists | Chat history and explicit memory notes have separate controls. Export answers as Markdown. Provider keys are encrypted with a separate vault key. |
 | When work stops | Cancel a run, set usage limits and inspect timings. The connector never automatically replays an interrupted external action. |
 
 | Choose a connection | Inspect a connected server |
 | :---: | :---: |
-| [![Connect an API key or download a model](docs/media/models.png)](docs/media/models.png) | [![Dark workspace showing the built-in MCP server](docs/media/tools.png)](docs/media/tools.png) |
+| [![Connect an API key or download a model](docs/media/start.png)](docs/media/start.png) | [![Dark workspace showing the built-in MCP server](docs/media/tools.png)](docs/media/tools.png) |
 
 ## Quick start
 
@@ -33,7 +33,7 @@ Choose a local model, connect an API key or call a tool directly.</p>
 
 [**Download Relay 1.2.0 for Windows x64**](https://github.com/PhoenixOP231/relay-ai/releases/tag/v1.2.0) · [Verify the checksum and install](docs/windows.md)
 
-The installer includes Python, SQLite, a CPU build of Ollama and offline WebView2 setup. Relay opens in **Tools only** on first launch. No model is bundled or started. Open **Settings → Models** to choose how to chat.
+The installer includes Python, SQLite, a CPU build of Ollama and offline WebView2 setup. Relay opens in **Tools only** on first launch. No model is bundled or started. Open [**Settings → Models**](docs/media/models.png) to choose how to chat.
 
 | What you have | What to choose |
 | --- | --- |

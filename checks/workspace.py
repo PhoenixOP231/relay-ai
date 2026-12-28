@@ -92,6 +92,7 @@ def browser_test(url, engine, width):
         page.locator("form").get_by_role("button", name="Create account").click()
         page.locator("textarea").wait_for()
         page.evaluate("document.fonts.ready")
+        expect(page.locator(".welcome")).to_contain_text("your own local model or API key")
         shot("workspace")
         page.locator("textarea").fill("Calculate (128 + 47) * 12 and tell me UTC time")
         page.get_by_role("button", name="Send message").click()
@@ -129,9 +130,8 @@ def browser_test(url, engine, width):
         expect(page.get_by_text("Add a local model", exact=True)).to_be_visible()
         page.get_by_text("Import a model downloaded in your browser", exact=True).click()
         page.get_by_text("Get quicker replies", exact=True).click()
-        expect(
-            page.locator(".guide").get_by_text("Gemini Fast (Flash Lite)", exact=True)
-        ).to_be_visible()
+        expect(page.locator(".guide")).to_contain_text("Use lower reasoning effort")
+        expect(page.locator(".guide")).not_to_contain_text("Gemini")
         shot("guide")
         section("Appearance")
         page.get_by_label("Dark mode").uncheck()
@@ -164,6 +164,9 @@ def browser_test(url, engine, width):
                 dialog.dismiss()
 
             page.on("dialog", dismiss)
+            page.locator("textarea").fill("What time is it in UTC?")
+            page.get_by_role("button", name="Send message").click()
+            expect(page.locator("article").last).to_contain_text("UTC time")
             page.locator("textarea").fill("Use a tool to multiply seven and eight")
             page.get_by_role("button", name="Send message").click()
             expect(page.get_by_text("Verified result is 56.", exact=True)).to_be_visible()
@@ -182,6 +185,7 @@ def browser_test(url, engine, width):
             page.locator("textarea").fill("Simulate provider failure")
             page.locator("textarea").press("Control+Enter")
             expect(page.get_by_role("alert")).to_contain_text("HTTP 500")
+            expect(page.locator("article").last).to_contain_text("HTTP 500")
             expect(page.locator("textarea")).to_have_value("Simulate provider failure")
             assert not dialogs
             expect(page.locator("article details")).to_have_count(0)

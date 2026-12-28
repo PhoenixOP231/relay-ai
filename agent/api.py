@@ -128,7 +128,6 @@ def state(request):
             chats=list(Chat.objects.filter(owner=user).values("id", "title", "updated")),
             servers=[unpack(r) for r in rows if r.kind == "server"],
             profiles=profiles,
-            quick_models=[fast for p in profiles if (fast := providers.flash_lite(p))],
         )
     else:
         result["first_visit"] = settings.REGISTRATION and not User.objects.exists()
@@ -209,10 +208,7 @@ def begin(request):
         return error("Invalid reasoning effort.")
     rows = list(Connection.objects.filter(owner=user))
     if profile not in {"auto", "local"} and not any(
-        r.kind == "profile"
-        and str(r.pk) == profile.removeprefix("flash-lite:")
-        and data.get("revision") == r.updated.isoformat()
-        and (not profile.startswith("flash-lite:") or providers.flash_lite(unpack(r)))
+        r.kind == "profile" and str(r.pk) == profile and data.get("revision") == r.updated.isoformat()
         for r in rows
     ):
         return error("Model settings changed. Refresh and confirm the destination again.", 409)

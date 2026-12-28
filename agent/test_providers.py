@@ -240,6 +240,7 @@ class ProviderTests(unittest.IsolatedAsyncioTestCase):
                         self.assertFalse(body["provider"]["allow_fallbacks"])
                         self.assertTrue(body["reasoning"]["exclude"])
                     if provider in ("openai", "gemini"):
+                        self.assertTrue(body["stream_options"]["include_usage"])
                         self.assertEqual(body["reasoning_effort"], "medium")
 
     async def test_minimal_effort_is_specific_to_default_helium(self):
@@ -252,6 +253,24 @@ class ProviderTests(unittest.IsolatedAsyncioTestCase):
             profile = {**PROFILE, "provider": "gemini", "model": model, "effort": effort}
             await self.collect(sse(frame({"content": "ok"}, "stop")), profile=profile)
             self.assertEqual(json.loads(self.sent[0].content).get("reasoning_effort"), expected)
+
+    async def test_id_only_tool_calls_keep_arguments_and_signatures(self):
+        signature = {"google": {"thought_signature": "opaque"}}
+        a = {"id": "a", "type": "function", "function": {"name": "clock", "arguments": "{}"}}
+        b = {"id": "b", "function": {"name": "clock", "arguments": "{"}}
+        events = await self.collect(
+            sse(
+                frame({"tool_calls": [{**a, "extra_content": signature}, b]}),
+                frame({"tool_calls": [{"id": "b", "function": {"arguments": "}"}}]}),
+                frame(finish="stop"),
+            ),
+            profile={**PROFILE, "provider": "gemini", "model": "gemini-helium"},
+        )
+        self.assertEqual(events[0]["extra_content"], signature)
+        self.assertEqual([(e["id"], e["arguments"]) for e in events], [("a", {}), ("b", {})])
+        for calls in ([a, {"function": {"arguments": "}"}}], [a, {**b, "index": 0}], [a, a]):
+            with self.assertRaises(ProviderError):
+                await self.collect(sse(frame({"tool_calls": calls}, "stop")))
 
     async def test_interleaved_calls_and_signature(self):
         signature = {"google": {"thought_signature": "opaque"}}

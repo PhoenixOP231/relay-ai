@@ -34,25 +34,6 @@ _PREFERRED = {
 }
 
 
-def flash_lite(profile: dict) -> dict | None:
-    """An explicit same-key choice, never an automatic retry or a saved credential."""
-    if (
-        profile["provider"] != "gemini"
-        or profile["model"] != "gemini-helium"
-        or any(profile.get(k) for k in ("max_cost", "input_price", "output_price"))
-    ):
-        return None
-    return {
-        **profile,
-        "id": f"flash-lite:{profile['id']}",
-        "name": "Gemini Fast (Flash Lite)"
-        + ("" if profile["name"] == "Google Gemini gemini-helium" else f" · {profile['name']}"),
-        "model": "gemini-flash-lite-latest",
-        "effort": "default",
-        "temperature": None,
-    }
-
-
 class ProviderError(RuntimeError):
     """A failure safe to disclose. Never include raw provider responses."""
 
@@ -386,7 +367,7 @@ def _request(config: dict, messages: list[dict], tools: list[dict], limit: int) 
             headers["Authorization"] = f"Bearer {key}"
         body["messages"] = messages
         body["max_completion_tokens" if provider in ("openai", "ollama") else "max_tokens"] = limit
-        if provider in ("openai", "ollama"):
+        if provider in ("openai", "ollama", "gemini"):
             body["stream_options"] = {"include_usage": True}
         if provider == "openai":
             body["store"] = False
@@ -453,6 +434,7 @@ class _Reply:
     finish: str = ""
     usage: dict = field(default_factory=dict)
     has_text: bool = False
+    unindexed: bool | None = None
 
     def _fragment(self, index: int, item: dict) -> None:
         if type(index) is not int or index not in range(64):
@@ -499,7 +481,20 @@ class _Reply:
         self.finish = choice.get("finish_reason") or self.finish
         delta = choice.get("delta") or {}
         for call in delta.get("tool_calls") or []:
-            self._fragment(call["index"], call)
+            # Some compatible APIs stream calls with stable IDs but no numeric index.
+            index = call.get("index")
+            if self.unindexed is None:
+                self.unindexed = index is None
+            if self.unindexed != (index is None):
+                raise ProviderError("Inconsistent tool call numbering.")
+            if index is None:
+                call_id = call.get("id")
+                if not isinstance(call_id, str) or not call_id:
+                    raise ProviderError("Missing tool call ID.")
+                index = next(
+                    (i for i, part in self.calls.items() if part["id"] == call_id), len(self.calls)
+                )
+            self._fragment(index, call)
         return delta.get("content") or delta.get("refusal") or ""
 
     def complete(self, tools: list[dict]) -> list[dict]:
